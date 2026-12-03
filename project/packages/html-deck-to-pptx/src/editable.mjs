@@ -127,6 +127,7 @@ import {
   renderCapturedNode,
   buildEditablePptx,
   configureImageAdapter,
+  isBlankBackgroundPixels,
   __pptxFontTestables,
 } from './editable-core.mjs';
 
@@ -309,6 +310,9 @@ async function resolveElementScreenshots(page, root, warnings, options = {}) {
       }
       if (!bytes) bytes = clip ? await page.screenshot({ type: 'png', clip }) : await locator.screenshot({ type: 'png' });
       if (node.elementScreenshot && shouldApplyNodeRadiusAlphaMask(node)) bytes = applyNodeRadiusAlphaMask(bytes, node);
+      if(['material-background','unicorn-background','effect-background'].includes(node.imageKind)){
+        try{if(isBlankBackgroundPixels(PNG.sync.read(Buffer.from(bytes)).data))continue;}catch{}
+      }
       node.imageData = pngBufferToDataUrl(bytes);
       if (hiddenToken) {
         await page.evaluate(restoreHiddenScreenshotStyles, hiddenToken).catch(() => {});

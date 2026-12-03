@@ -19,6 +19,7 @@ import {callModel,providerConfig} from '../content/provider.mjs';
 import {LayoutQueue} from './layout-queue.mjs';
 import {normalizeIconConfig,iconCount,ICON_TYPES} from '../../assets/huawei-icons.mjs';
 import {hwDefinition} from '../../src/components/hw/contracts.mjs';
+import {originalMediaSlotCount} from '../../assets/hw-original-view.mjs';
 import {importHwLayoutContent} from './hw-layout-content.mjs';
 import {layoutAgentOwner,layoutAgentStatus,configureLayoutAgent,requireLayoutAgent} from './layout-agent-context.mjs';
 import {manualHwInfo,prepareManualHwProps,manualHwChanges} from '../../assets/hw-manual-props.mjs';
@@ -33,7 +34,7 @@ import {canonicalLayoutInput} from '../../assets/layout-state-identity.mjs';
 
 const require=createRequire(import.meta.url),queues=new Set();
 const get=(o,p)=>p.replace(/^props\./,'').replace(/\[(\d+)\]/g,'.$1').split('.').reduce((v,k)=>v?.[k],o);
-export function imageLayoutInfo(layout,props){const i=inspectLayout(layout,{compact:true}),slots=i.mediaSlots||[],hw=hwDefinition(layout),iconPage=/^theme17_content_icon_/.test(layout)||hw?.family==='icon';return {imageSlots:slots.filter(s=>s.canPresetMedia&&s.field==='images').reduce((n,s)=>n+Number(s.maxCount||0),0),...(iconPage?{iconMin:hw?Math.min(...hw.variants):ICON_TYPES[layout.split('_').at(-1)]?.min||2,iconSlots:props?.cards?.length??i.fillPlan.arrays.find(a=>a.key==='cards')?.maxCount??0,iconCount:props?iconCount(props.cards||[],props.layout?.nodes||[],props.iconConfig):undefined}: {})};}
+export function imageLayoutInfo(layout,props){const i=inspectLayout(layout,{compact:true}),slots=i.mediaSlots||[],hw=hwDefinition(layout),iconPage=/^theme17_content_icon_/.test(layout)||hw?.family==='icon';return {imageSlots:(hw&&props?.variant!=null?originalMediaSlotCount(layout,props.variant):undefined)??slots.filter(s=>s.canPresetMedia&&s.field==='images').reduce((n,s)=>n+Number(s.maxCount||0),0),...(iconPage?{iconMin:hw?Math.min(...hw.variants):ICON_TYPES[layout.split('_').at(-1)]?.min||2,iconSlots:props?.cards?.length??i.fillPlan.arrays.find(a=>a.key==='cards')?.maxCount??0,iconCount:props?iconCount(props.cards||[],props.layout?.nodes||[],props.iconConfig):undefined}: {})};}
 const layoutGroup=layout=>hwDefinition(layout)?'hw':'existing';
 function fail(message,code){if(code)throw new WorkbenchError(message,422,code);throw new Error(message);}
 export function activeLayoutCount(){return [...queues].reduce((n,q)=>n+q.active.size,0);}

@@ -99,6 +99,7 @@ export async function captureElement(el, slideRect, warnings, depth, slideIndex,
   const node = {
     tag,
     slideIndex,
+    ...(depth===0?{slideRoot:true}:{}),
     rect: rectObject(clipped),
     style,
     children: [],
@@ -168,6 +169,52 @@ export async function captureElement(el, slideRect, warnings, depth, slideIndex,
     else warnings.push({ slide: slideIndex, type: 'svg-skipped', reason: 'rasterize-failed' });
     node.children.push(...svgTexts);
     return node;
+  }
+
+  if (isImageSlotElement(el)) {
+    const scope=el.shadowRoot||el;
+    const picture=[...scope.querySelectorAll('img')].find(img=>img.getAttribute('src')&&getComputedStyle(img).display!=='none');
+    const video=scope.querySelector('video[src]');
+    // Upload hints and frame placeholders are editor UI, not slide art.
+    if(!picture&&!video)return null;
+    if(picture&&el.matches('[data-dashi-host-image-slot="true"]')&&!rotateFromTransform(style.transform)){
+      if(!picture.complete||!picture.naturalWidth)try{await picture.decode();}catch{}
+      const sw=picture.naturalWidth,sh=picture.naturalHeight;
+      if(!sw||!sh)return null;
+      window.__dashiMediaCrop?.applyCrop(el);
+      const ir=picture.getBoundingClientRect(),ps=getComputedStyle(picture);
+      let {left,top,width,height}=ir;
+      if(ps.objectFit==='cover'||ps.objectFit==='contain'){
+        const scale=(ps.objectFit==='cover'?Math.max:Math.min)(width/sw,height/sh);
+        const position=ps.objectPosition.split(/\s+/).map(v=>v.endsWith('%')?parseFloat(v)/100:.5);
+        left+=(width-sw*scale)*position[0];top+=(height-sh*scale)*(position[1]??.5);
+        width=sw*scale;height=sh*scale;
+      }
+      const r=intersectClientRect({left,top,right:left+width,bottom:top+height,width,height},clipped);
+      if(!r)return null;
+      const frac=(value,size)=>Math.max(0,Math.min(1,value/size));
+      const crop={x:frac(r.left-left,width),y:frac(r.top-top,height),w:frac(r.width,width),h:frac(r.height,height)};
+      const src=picture.currentSrc||picture.src;
+      let data=await elementImageData(picture,src),nativeCrop=crop;
+      const radius=maxCssRadius(style,rawRect.width,rawRect.height);
+      if(data&&radius>0.5)try{
+        // PowerPoint cannot represent an arbitrary rounded rectangle as a
+        // native photo crop. Mask at the cropped region's original resolution,
+        // not a screenshot's viewport resolution.
+        const canvas=document.createElement('canvas');
+        canvas.width=Math.max(1,Math.round(sw*crop.w));canvas.height=Math.max(1,Math.round(sh*crop.h));
+        const ctx=canvas.getContext('2d'),sx=canvas.width/r.width,sy=canvas.height/r.height;
+        ctx.scale(sx,sy);
+        ctx.beginPath();ctx.roundRect(rawRect.left-r.left,rawRect.top-r.top,rawRect.width,rawRect.height,radius);ctx.clip();
+        ctx.drawImage(picture,sw*crop.x,sh*crop.y,sw*crop.w,sh*crop.h,0,0,r.width,r.height);
+        const masked=canvas.toDataURL('image/png');if(masked.startsWith('data:image/')){data=masked;nativeCrop=null;}
+      }catch{}
+      if(data)node.children.push({tag:'img',imageKind:'img',imageData:data,imageCrop:nativeCrop,rect:rectObject(r),style:{display:'block',opacity:ps.opacity},slideIndex,children:[]});
+      else warnings.push({slide:slideIndex,type:'image-skipped',reason:'unreadable-img'});
+      // The original bitmap remains editable in PowerPoint; clipping is native,
+      // including off-center and zoomed crops. Do not rasterize the host chrome.
+      return node;
+    }
   }
 
   if (shouldScreenshotImageSlot(el)) {
@@ -350,18 +397,21 @@ export function pseudoRect(el, style, slideRect) {
 
 export function captureWholeTextElement(el, slideRect, style, slideIndex, clipRect = null) {
   const tag = el.tagName.toLowerCase();
-  if (!['p', 'li', 'blockquote'].includes(tag)) return null;
   const inlineChildren = [...el.children];
-  if (!inlineChildren.length || !inlineChildren.every(isInlineTextChild) || inlineChildren.some(hasInlineVisualTreatment)) return null;
+  const explicitLines=inlineChildren.length&&inlineChildren.every(child=>
+    child.tagName==='BR'||(el.hasAttribute('data-editable-id')&&child.tagName==='DIV'&&!hasInlineVisualTreatment(child)&&
+      [...child.children].every(n=>n.tagName==='BR')));
+  if(!explicitLines&&(!['p', 'li', 'blockquote'].includes(tag)||
+    !inlineChildren.length||!inlineChildren.every(isInlineTextChild)||inlineChildren.some(hasInlineVisualTreatment)))return null;
   // innerText contains explicit BR / pre-line breaks; collapsing all whitespace
   // turns multiple visual rows into one long editable line on export.
   const value = String(el.innerText || el.textContent || '').replace(/\r\n?/g, '\n').split('\n').map(line => normalizeText(line)).join('\n').trim();
-  if (value.length < 18) return null;
+  if (!value.trim()||(!explicitLines&&value.length<18)) return null;
   const range = document.createRange();
   range.selectNodeContents(el);
   const lineRects = [...range.getClientRects()].filter(rect => rect.width > 1 && rect.height > 1);
+  const rawRect = explicitLines?range.getBoundingClientRect():el.getBoundingClientRect();
   range.detach?.();
-  const rawRect = el.getBoundingClientRect();
   const clipped = intersectClientRect(rawRect, clipRect || slideClipRect(slideRect));
   if (!clipped || clipped.width < 1 || clipped.height < 1) return null;
   const textStyle = effectiveTextStyle(el, slideRect);
@@ -374,6 +424,7 @@ export function captureWholeTextElement(el, slideRect, style, slideIndex, clipRe
     ...(renderRect ? { renderRect } : {}),
     style: textStyle,
     text: value,
+    fixedLines:explicitLines&&value.includes('\n'),
     textMetrics: { usesLineBox: true },
     singleLine: lineRects.length <= 1 && !/[\r\n]/.test(value),
     clipped: !sameClientRect(rawRect, clipped),
@@ -413,23 +464,14 @@ export function captureTextNode(textNode, parent, slideRect, style, slideIndex, 
   if (wrappedFragments.length > 1) {
     range.detach?.();
     const parentStyle = effectiveTextStyle(parent, slideRect);
-    return wrappedFragments.map(fragment => {
-      const renderRect = rotatedTextRenderRect(fragment.rect, parentStyle);
-      return {
-        tag: '#text',
-        slideIndex,
-        rect: fragment.rect,
-        ...(renderRect ? { renderRect } : {}),
-        style: parentStyle,
-        text: fragment.text,
-        singleLine: true,
-        clipped: fragment.clipped,
-        parentTag: tag,
-        requiredText: parent.hasAttribute('data-editable-pptx-required-text'),
-        href: parent.closest('a')?.href || undefined,
-        children: [],
-      };
-    });
+    const rects=wrappedFragments.map(f=>f.rect);
+    const x=Math.min(...rects.map(r=>r.x)),y=Math.min(...rects.map(r=>r.y));
+    const rect={x,y,w:Math.max(...rects.map(r=>r.x+r.w))-x,h:Math.max(...rects.map(r=>r.y+r.h))-y};
+    const renderRect=rotatedTextRenderRect(rect,parentStyle);
+    return {tag:'#text',slideIndex,rect,...(renderRect?{renderRect}:{}),style:parentStyle,
+      text:wrappedFragments.map(f=>f.text).join('\n'),fixedLines:true,singleLine:false,
+      clipped:wrappedFragments.some(f=>f.clipped),parentTag:tag,requiredText:parent.hasAttribute('data-editable-pptx-required-text'),
+      href:parent.closest('a')?.href||undefined,children:[]};
   }
   const bounds = range.getBoundingClientRect();
   let rawTextRect = lineRects.length === 1 ? lineRects[0] : bounds;
@@ -1002,7 +1044,10 @@ export function summarizeNode(node, summary, depth) {
 
 export async function elementImageData(img, src) {
   if (!src) return null;
-  if (src.startsWith('data:image/')) return normalizeDataImageUrl(src);
+  const original=src.startsWith('data:image/')?normalizeDataImageUrl(src):await fetchImageDataUrl(src);
+  // JPEG/PNG/GIF retain their original bytes. WebP and other modern raster
+  // formats use lossless PNG at their decoded resolution for Office/WPS.
+  if(original&&/^data:image\/(?:png|jpe?g|gif);/i.test(original))return original;
   try {
     const canvas = document.createElement('canvas');
     const width = img.naturalWidth || Math.max(1, Math.round(img.getBoundingClientRect().width));
@@ -1013,7 +1058,7 @@ export async function elementImageData(img, src) {
     ctx.drawImage(img, 0, 0, width, height);
     return canvas.toDataURL('image/png');
   } catch {}
-  return fetchImageDataUrl(src);
+  return original;
 }
 
 export async function svgElementData(svg, width, height, options = {}) {
@@ -1754,7 +1799,7 @@ export function isVisibleElement(el, slideRect, style = getComputedStyle(el)) {
 }
 
 export function isMediaChrome(el) {
-  return !!el.closest('script,style,noscript,template,#nav,#preview-panel,#slide-rail,.theme03-theme-toggle,.ctl,.spill,input,[data-dashi-export-exclude="true"],button[aria-label="Clear media"],button[aria-label="取消图片"],button[title="取消图片"]');
+  return !!el.closest('script,style,noscript,template,#nav,#preview-panel,#slide-rail,.theme03-theme-toggle,.ctl,.spill,input,[data-dashi-export-exclude="true"],[data-export-exclude="true"],button[aria-label="Clear media"],button[aria-label="取消图片"],button[title="取消图片"]');
 }
 
 export function shouldScreenshotImageSlot(el) {

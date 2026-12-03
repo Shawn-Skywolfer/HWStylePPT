@@ -134,7 +134,9 @@ export function renderBox(slide, node, slideRect, warnings, totals) {
   const uniformBorder = uniformBorderStyle(borders);
   const shadow = parseBoxShadow(style.boxShadow);
   const rotate = rotateFromTransform(style.transform) || 0;
-  const hasFill = fill && fill.alpha > 0.01;
+  // The native slide background already provides a white canvas.
+  const plainWhiteSlide=node.slideRoot&&fill?.color==='FFFFFF'&&!fill.gradient&&(!style.backgroundImage||style.backgroundImage==='none')&&!shadow;
+  const hasFill = fill && fill.alpha > 0.01 && !plainWhiteSlide;
   if (isTinyRotatedBorderOnlyPseudo(node, c, hasFill, hasBorder, rotate)) {
     warnings.push({ slide: node.slideIndex, type: 'decorative-pseudo-border-skipped', count: 1 });
     return;
@@ -272,7 +274,7 @@ export function renderText(slide, node, slideRect, warnings, totals) {
     margin: 0,
     breakLine: false,
     fit: 'resize',
-    wrap: autoWidth ? false : !isNoWrap(style.whiteSpace),
+    wrap: node.fixedLines||autoWidth ? false : !isNoWrap(style.whiteSpace),
     fontFace,
     fontSize: pptFontSize(fontSizePx, fontFace, style, value),
     color: color.color,
@@ -395,16 +397,17 @@ export function renderNodeImage(slide, node, slideRect, warnings, totals) {
   const rotate = node.elementScreenshot ? 0 : rotateFromTransform(node.style?.transform) || 0;
   for (const item of items) {
     try {
+      const crop=item.kind==='img'?node.imageCrop:null;
       slide.addImage({
-        data: adaptTransparentPng(item.data, {
+        data: item.kind==='img'?item.data:adaptTransparentPng(item.data, {
           trimLowAlphaEdges: !shouldPreserveTransparentEdges(node, item.kind),
         }),
         x: c.x,
         y: c.y,
-        w: c.w,
-        h: c.h,
+        w: crop?c.w/crop.w:c.w,
+        h: crop?c.h/crop.h:c.h,
         transparency: item.transparency ?? elementTransparency(node.style?.opacity),
-        sizing: imageSizing(node, c, item.kind),
+        sizing: crop?{type:'crop',x:crop.x*c.w/crop.w,y:crop.y*c.h/crop.h,w:c.w,h:c.h}:imageSizing(node, c, item.kind),
         rotate: rotate || undefined,
         shadow: localBackgroundShadow(node.style, item.kind) || undefined,
       });
@@ -417,6 +420,12 @@ export function renderNodeImage(slide, node, slideRect, warnings, totals) {
 
 export function isBrowserVisualImageKind(kind) {
   return ['material-background', 'unicorn-background', 'effect-background', 'masked-element', 'blend-group'].includes(kind);
+}
+export function isBlankBackgroundPixels(pixels) {
+  for (let i=0;i<pixels.length;i+=4) {
+    if(pixels[i+3]!==0&&(pixels[i]!==255||pixels[i+1]!==255||pixels[i+2]!==255))return false;
+  }
+  return true;
 }
 
 export function shouldPreserveTransparentEdges(node, kind) {

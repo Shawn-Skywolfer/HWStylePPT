@@ -5,46 +5,99 @@ import {lookup} from 'node:dns/promises';
 import {isIP} from 'node:net';
 import https from 'node:https';
 import http from 'node:http';
+import {createHash} from 'node:crypto';
 import {readHostBinding} from '../content/host-binding.mjs';
 
 export const IMAGE_LIMIT=15*1024*1024;
 export function imageError(code,message){return Object.assign(new Error(message),{code});}
 const scalar=s=>{s=String(s||'').trim();if(s.startsWith('!!')||s==='|'||s==='>')return '';try{return s.startsWith('"')?JSON.parse(s):s.startsWith("'")?s.slice(1,-1).replaceAll("''","'"):s.replace(/\s+#.*$/,'');}catch{return '';}};
-// A deliberately narrow reader of the host's provider route, not a YAML executor.
-export function discoverImageRoute(home){
- const file=path.join(home,'profiles/desktop/cordis.patch.yml');if(!fs.existsSync(file))return null;
- const text=fs.readFileSync(file,'utf8');if(text.length>2e6)return null;
- const providers=text.split(/(?=^      [\w-]+:\s*$)/m);
- for(const block of providers){const id=block.match(/^      ([\w-]+):\s*$/m)?.[1];if(!id)continue;
-  const baseURL=scalar(block.match(/^        baseURL:\s*(.+)$/m)?.[1]),keyEnv=scalar(block.match(/^        apiKeyEnv:\s*(.+)$/m)?.[1]);
-  const models=[...block.matchAll(/^          - id:\s*(.+)$/gm)].map(m=>scalar(m[1])).filter(m=>/image|flux|imagen|ideogram/i.test(m));
-  if(baseURL&&models.length)return {provider:id,baseURL,model:models[0],models,keyEnv};
- }return null;
+const modelId=/^[\w.\/:@-]{1,160}$/;
+const imageModel=(id,metadata)=>/(?:^|[./_-])(?:gpt-image|dall-e|flux\d*|imagen\d*|ideogram|seedream|recraft|z-image|wan\S*?-image|grok-imagine-image)(?:[./_:-]|$)/i.test(id)
+ || /^\s*(?:type|task|modality):\s*['"]?(?:image-generation|text-to-image)['"]?\s*(?:#.*)?$/mi.test(metadata)
+ || /\b(?:image|imagen|picture)[-_]?(?:gen|generate|generation)(?:[./_:-]|$)/i.test(id);
+function validImageBase(value){try{const u=new URL(value);return u.protocol==='https:'&&!u.username&&!u.password&&!u.search&&!u.hash;}catch{return false;}}
+// Only read the configured provider/model blocks. Do not run or expand YAML, or query external services.
+export function discoverImageRoutes(home){
+ const file=path.join(home,'profiles/desktop/cordis.patch.yml');
+ let text;try{if(fs.statSync(file).size>2e6)return [];text=fs.readFileSync(file,'utf8').replace(/\r\n/g,'\n');}catch(e){if(e.code==='ENOENT')return [];throw e;}
+ const routes=new Map();
+ for(const section of text.matchAll(/^([ ]*)providers:[ \t]*(?:#.*)?\n((?:^\1[ ].*(?:\n|$)|^[ \t]*(?:#.*)?\n)*)/gm)){
+  const depth=section[1].length+2,providerPattern=new RegExp('^ {'+depth+'}([\\w.-]+):[ \\t]*(?:#.*)?$','gm');
+  const block=section[2],providers=[...block.matchAll(providerPattern)];
+  for(const [i,m] of providers.entries()){
+   const provider=m[1],body=block.slice(m.index+m[0].length,providers[i+1]?.index);
+   const field=(name)=>scalar(body.match(new RegExp('^ {'+(depth+2)+'}'+name+':[ \\t]*(.+)$','m'))?.[1]);
+   const baseURL=field('baseURL'),keyEnv=field('apiKeyEnv');
+   const modelsSection=body.match(new RegExp('^ {'+(depth+2)+'}models:[ \\t]*(?:#.*)?\\n((?:^ {'+(depth+3)+',}.*(?:\\n|$)|^[ \\t]*(?:#.*)?\\n)*)','m'))?.[1]||'';
+   const matches=[...modelsSection.matchAll(/^\s*- id:[ \t]*(.+)$/gm)];
+   for(const [n,entry] of matches.entries()){
+    const model=scalar(entry[1]),metadata=modelsSection.slice(entry.index+entry[0].length,matches[n+1]?.index);
+    if(!modelId.test(model)||!imageModel(model,metadata))continue;
+    const id=createHash('sha256').update(JSON.stringify([provider,baseURL,model])).digest('hex').slice(0,24);
+    routes.set(id,{id,provider,baseURL,keyEnv,model});
+   }
+  }
+ }
+ return [...routes.values()];
 }
+export function discoverImageRoute(home){return discoverImageRoutes(home)[0]||null;}
 function envKey(name,home,env){if(!/^[A-Z_][A-Z0-9_]*$/i.test(name||''))return '';if(env[name])return env[name];
  for(const file of [path.join(home,'.env'),path.join(home,'profiles/desktop/.env')]){if(!fs.existsSync(file))continue;const txt=fs.readFileSync(file,'utf8');const raw=txt.match(new RegExp('^(?:export\\s+)?'+name+'\\s*=\\s*(.*)$','m'))?.[1];if(raw!==undefined)return scalar(raw);}
  const credentials=path.join(home,'.credentials.yaml');if(fs.existsSync(credentials)){const txt=fs.readFileSync(credentials,'utf8'),raw=txt.match(new RegExp('^\\s*'+name+':[^\\S\\r\\n]*(.*)$','m'))?.[1];if(raw&& !/^[{[|>]/.test(raw.trim()))return scalar(raw);}return '';
 }
-export function imageProviderConfig(owner,{env=process.env,home}={}){
- let saved={};try{saved=JSON.parse(fs.readFileSync(path.join(owner,'.private/image-provider.json'),'utf8'));}catch{}
- const host=readHostBinding(owner);home||=host?.kind==='deepseek'?host.home||env.DSH_HOME||path.join(os.homedir(),'.dsh'):null;
- const found=home?discoverImageRoute(home):null,source=saved.source||'host';
- const route=source==='host'?found:{baseURL:saved.baseURL,model:saved.model};
- const apiKey=source==='host'&&found?envKey(found.keyEnv,home,env):saved.apiKey||env.DASHI_IMAGE_API_KEY||'';
- return {...route,apiKey,source,enabled:saved.enabled===true,quality:saved.quality||'low',available:!!(route?.baseURL&&route?.model&&apiKey),hostFound:!!found};
+const readSaved=owner=>{try{return JSON.parse(fs.readFileSync(path.join(owner,'.private/image-provider.json'),'utf8'))||{};}catch{return {};}};
+function hostCatalog(owner,{env=process.env,home}={}){
+ try{
+  const host=home?null:readHostBinding(owner);
+  home||=host?.kind==='deepseek'?host.home||env.DSH_HOME||path.join(os.homedir(),'.dsh'):null;
+  if(!home)return {routes:[],status:host?'unsupported-agent':'no-agent'};
+  const creds=new Map();
+  const routes=discoverImageRoutes(home).map(route=>{
+   if(!creds.has(route.keyEnv))try{creds.set(route.keyEnv,envKey(route.keyEnv,home,env));}catch{creds.set(route.keyEnv,'');}
+   const apiKey=creds.get(route.keyEnv),valid=validImageBase(route.baseURL);
+   return {...route,apiKey,available:valid&&!!apiKey,reason:!valid?'invalid-endpoint':!apiKey?'missing-credential':null};
+  });
+  return {routes,status:routes.length?'configured':'no-image-models'};
+ }catch{return {routes:[],status:'unreadable-config'};}
 }
-export function publicImageConfig(owner,opts){const c=imageProviderConfig(owner,opts);let origin='';try{origin=new URL(c.baseURL).origin;}catch{}return {source:c.source,enabled:c.enabled,model:c.model||'',baseURL:c.baseURL||'',origin,available:c.available,hasKey:!!c.apiKey,hostFound:c.hostFound,quality:c.quality};}
+export function imageProviderConfig(owner,opts={}){
+ const saved=readSaved(owner),source=saved.source||'host',{routes,status}=hostCatalog(owner,opts);
+ const hostModelId=saved.hostModelId||'';
+ const selected=hostModelId?routes.find(r=>r.id===hostModelId):(routes.find(r=>r.available)||routes[0]);
+ const route=source==='host'?selected:{baseURL:saved.baseURL,model:saved.model,apiKey:saved.apiKey||opts.env?.DASHI_IMAGE_API_KEY||(opts.env?null:process.env.DASHI_IMAGE_API_KEY)||''};
+ return {...route,source,enabled:saved.enabled===true,quality:saved.quality||'low',available:!!(route?.baseURL&&route?.model&&route.apiKey&&validImageBase(route.baseURL)),hostFound:routes.length>0,
+  hostModelId,activeHostModelId:selected?.id||'',hostStatus:status,
+  hostModels:routes.map(({id,provider,model,available,reason})=>({id,provider,model,available,reason}))};
+}
+export function publicImageConfig(owner,opts){
+ const c=imageProviderConfig(owner,opts);
+ return {source:c.source,enabled:c.enabled,model:c.model||'',baseURL:c.source==='manual'?c.baseURL||'':'',available:c.available,hasKey:!!c.apiKey,quality:c.quality,
+  hostFound:c.hostFound,hostModelId:c.hostModelId,activeHostModelId:c.activeHostModelId,hostStatus:c.hostStatus,hostModels:c.hostModels};
+}
+function validateHostModelId(owner,id,opts){
+ if(typeof id!=='string'||(id&&!hostCatalog(owner,opts).routes.some(r=>r.id===id)))throw imageError('IMAGE_HOST_MODEL_CHANGED','所选模型已不在当前 Agent 配置中。请重新选择图片模型。');
+ return id;
+}
+function writeSaved(owner,next){
+ const file=path.join(owner,'.private/image-provider.json');
+ fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file,JSON.stringify(next,null,2),{mode:0o600});
+}
+export function saveHostImageModel(owner,id,opts){
+ const next={...readSaved(owner),hostModelId:validateHostModelId(owner,id,opts)};
+ writeSaved(owner,next);return publicImageConfig(owner,opts);
+}
 export function saveImageConfig(owner,input,opts){
  if(!['host','manual'].includes(input.source))throw imageError('IMAGE_CONFIG_INVALID','请选择原宿主配置或独立配置');
- let prior={};const file=path.join(owner,'.private/image-provider.json');try{prior=JSON.parse(fs.readFileSync(file,'utf8'));}catch{}
- const next={source:input.source,enabled:input.enabled===true,quality:['low','medium','high'].includes(input.quality)?input.quality:'low'};
+ const prior=readSaved(owner);
+ const next={...prior,source:input.source,enabled:input.enabled===true,quality:['low','medium','high'].includes(input.quality)?input.quality:'low'};
  if(next.enabled&&input.consent!==true)throw imageError('IMAGE_CONSENT_REQUIRED','启用前请确认图片服务的数据传输和计费提示');
- if(input.source==='manual'){
-  const u=new URL(String(input.baseURL||''));if(u.protocol!=='https:'||u.username||u.password||u.search||u.hash)throw imageError('IMAGE_CONFIG_INVALID','图片接口必须是无凭据、无查询参数的 HTTPS 地址');
+ if(input.source==='host'&&Object.hasOwn(input,'hostModelId'))next.hostModelId=validateHostModelId(owner,input.hostModelId,opts);
+ if(input.source==='manual'&&(next.enabled||Object.hasOwn(input,'baseURL'))){
+  const raw=String(input.baseURL||'');if(!validImageBase(raw))throw imageError('IMAGE_CONFIG_INVALID','图片接口必须是无凭据、无查询参数的 HTTPS 地址');const u=new URL(raw);
   if(!/^[\w.\/-]{1,160}$/.test(input.model||''))throw imageError('IMAGE_CONFIG_INVALID','请填写准确的图片模型 ID');
   const baseURL=u.href.replace(/\/$/,'');Object.assign(next,{baseURL,model:input.model,apiKey:input.apiKey||(prior.baseURL===baseURL?prior.apiKey:'')||''});
  }
- fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file,JSON.stringify(next,null,2),{mode:0o600});return publicImageConfig(owner,opts);
+ writeSaved(owner,next);return publicImageConfig(owner,opts);
 }
 export function imageSize(ratio){ratio=Number(ratio);if(!Number.isFinite(ratio)||ratio<.05||ratio>20)throw imageError('IMAGE_RATIO_INVALID','图片框比例无效');
  const requestRatio=Math.max(1/3,Math.min(3,ratio));const height=Math.round(Math.sqrt(1048576/requestRatio)/16)*16,width=Math.round(height*requestRatio/16)*16;

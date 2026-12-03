@@ -1,7 +1,26 @@
 import fs from 'node:fs';import os from 'node:os';import path from 'node:path';import test from 'node:test';import assert from 'node:assert/strict';import {Readable} from 'node:stream';
-import {imageSize,publicAddress,safeRemoteURL,browserImageURL,sniffImage,generateImage,discoverImageRoute,imageProviderConfig,publicImageConfig,saveImageConfig} from '../../scripts/preview/image-provider.mjs';
+import {imageSize,publicAddress,safeRemoteURL,browserImageURL,sniffImage,generateImage,discoverImageRoute,imageProviderConfig,publicImageConfig,saveImageConfig,saveHostImageModel} from '../../scripts/preview/image-provider.mjs';
 import {createImageRoutes} from '../../scripts/preview/image-routes.mjs';import {imageLayoutInfo,reconcileLayoutContent} from '../../scripts/preview/layout-routes.mjs';import {THEME_PAGES} from '../../scripts/skill-workflow-utils.mjs';
 const png=Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]),Buffer.alloc(40)]);
+test('Agent model picker groups by provider, skips unavailable defaults and never silently replaces an explicit model',()=>{
+ const home=fs.mkdtempSync(path.join(os.tmpdir(),'dashi-image-catalog-')),file=path.join(home,'profiles/desktop/cordis.patch.yml'),owner=path.join(home,'project'),opts={home,env:{FIXTURE_B:'fixture-secret-b',DASHI_IMAGE_API_KEY:'unrelated-manual-key'}};
+ const provider=(name,base,key,models)=>'      '+name+':\n        baseURL: '+base+'\n        apiKeyEnv: '+key+'\n        models:\n'+models;
+ const rows='          - id: gpt-image-test\n          - id: vision-image-understanding\n';
+ const a=provider('a','https://missing.example/v1','FIXTURE_A',rows),b=provider('b','https://configured.example/v1','FIXTURE_B',rows+'          - id: custom-art\n            type: text-to-image\n');
+ const write=blocks=>fs.writeFileSync(file,'- id: llm\n  config:\n    providers:\n'+blocks);
+ try{
+  fs.mkdirSync(path.dirname(file),{recursive:true});write(a+b);
+  let config=publicImageConfig(owner,opts);
+  assert.deepEqual(config.hostModels.map(m=>[m.provider,m.model,m.available]),[['a','gpt-image-test',false],['b','gpt-image-test',true],['b','custom-art',true]]);
+  const [missing,ready,custom]=config.hostModels;assert.notEqual(missing.id,ready.id);assert.equal(config.activeHostModelId,ready.id);
+  assert.doesNotMatch(JSON.stringify(config),/fixture-secret|unrelated-manual|FIXTURE_[AB]|configured\.example/);
+  config=saveHostImageModel(owner,custom.id,opts);assert.equal(config.enabled,false);assert.equal(config.model,'custom-art');
+  assert.equal(imageProviderConfig(owner,opts).apiKey,'fixture-secret-b');assert.throws(()=>saveHostImageModel(owner,'forged',opts),{code:'IMAGE_HOST_MODEL_CHANGED'});
+  write(b.replace('          - id: custom-art\n            type: text-to-image\n',''));
+  assert.equal(publicImageConfig(owner,opts).available,false);assert.equal(publicImageConfig(owner,opts).hostModelId,custom.id);
+  assert.equal(saveHostImageModel(owner,'',opts).activeHostModelId,ready.id);
+ }finally{fs.rmSync(home,{recursive:true,force:true});}
+});
 import {inheritedProxyEnvironment} from '../../scripts/start-preview-server.mjs';
 test('only configured proxy environment is inherited; explicit opt-out and NO_PROXY remain intact',()=>{assert.deepEqual(inheritedProxyEnvironment({}),{});assert.equal(inheritedProxyEnvironment({HTTPS_PROXY:'http://approved.example:8080',NO_PROXY:'localhost'}).NODE_USE_ENV_PROXY,'1');assert.equal(inheritedProxyEnvironment({HTTPS_PROXY:'http://approved.example:8080',NODE_USE_ENV_PROXY:'0'}).NODE_USE_ENV_PROXY,'0');assert.equal(inheritedProxyEnvironment({NO_PROXY:'localhost'}).NODE_USE_ENV_PROXY,undefined);});
 test('network portals, redirects and proxy authentication are distinct, without following or acknowledging them',async()=>{const config={enabled:true,available:true,baseURL:'https://example.com/v1',model:'image-test',apiKey:'private'},input={ratio:1,prompt:'fixture',consent:true};for(const [status,headers,code]of [[302,{location:'http://internal-warning.invalid'},'IMAGE_NETWORK_CONFIRMATION_REQUIRED'],[407,{},'IMAGE_PROXY_AUTH_REQUIRED'],[200,{'content-type':'text/html'},'IMAGE_NETWORK_PORTAL']]){let calls=0;await assert.rejects(generateImage(config,input,{fetcher:async(_url,options)=>{calls++;assert.equal(options.redirect,'manual');return new Response('private gateway body',{status,headers});}}),e=>e.code===code&&!e.message.includes('private gateway body')&&!e.message.includes('internal-warning.invalid'));assert.equal(calls,1);}});
