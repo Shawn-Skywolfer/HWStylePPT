@@ -14,7 +14,7 @@ import {iconCandidates} from './icon-plan.mjs';
 import {hwCandidates,isHwSpecialData} from './hw-plan.mjs';
 import {acceptsProse} from '../workflow/content-field-roles.mjs';
 import {chooseLayoutSequence} from './layout-policy.mjs';
-import {scoreVisualCandidate,explicitFocusBlockId,compareVisualCandidates} from './visual-strategy.mjs';
+import {scoreVisualCandidate,explicitFocusBlockId,compareVisualCandidates,layoutTrack} from './visual-strategy.mjs';
 
 const TEXT_KEYS=['text','note','desc','detail','lead'];
 const LABEL_KEYS=['label','title','name','zh','dim'];
@@ -99,7 +99,7 @@ function existingTableCandidates(slide,document){
  bindings.push({blockId:block.blockId,source:'label',target:'props.season',text:block.label},{blockId:block.blockId,source:'text',target:'props.statLine',text:block.text});
  return [validateCandidate(slide,{layout,props,titlePaths,blocks:[{blockId:block.blockId,fields:{label:'props.season',text:'props.statLine',data:'props.rows'},paths:['props.season','props.statLine','props.rows','props.colHeads']}],score:180,plan:{version:5,engine:'existing-table-match',family:'table',mode:'table',reason:'使用原 Skill 表格；完整映射表头与单元格，不补造数值、不丢行列。',bindings,checks:{atomicBlocks:true,tablePreserved:true,needsRenderedValidation:true}}})];
 }
-export function contentCandidates(slide,document,options={}){const result=rawContentCandidates(slide,document,options),rejections=[...(result.rejections||[])];const candidates=result.candidates.filter(c=>{const errors=validateGoalSpec({title:document.title,goal:document.goal||document.title,themePack:'theme17',slides:[{id:slide.slideId,layout:c.layout,props:c.props}]}).filter(e=>!/(?:repeated (?:core|visible) copy|default copy|placeholder)/i.test(e));if(errors.length)rejections.push({layout:c.layout,code:'CANDIDATE_CONTRACT_FAILED',reason:errors.join('\n')});return !errors.length;});return {...result,rejections,candidates:candidates.map(c=>scoreVisualCandidate(slide,c,document)).sort(compareVisualCandidates)};}
+export function contentCandidates(slide,document,options={}){const result=rawContentCandidates(slide,document,options),rejections=[...(result.rejections||[])];const candidates=result.candidates.filter(c=>{if(document.designSpec?.allowTracks&&!document.designSpec.allowTracks.includes(layoutTrack(c.layout)))return false;const errors=validateGoalSpec({title:document.title,goal:document.goal||document.title,themePack:'theme17',slides:[{id:slide.slideId,layout:c.layout,props:c.props}]}).filter(e=>!/(?:repeated (?:core|visible) copy|default copy|placeholder)/i.test(e));if(errors.length)rejections.push({layout:c.layout,code:'CANDIDATE_CONTRACT_FAILED',reason:errors.join('\n')});return !errors.length;});return {...result,rejections,candidates:candidates.map(c=>scoreVisualCandidate(slide,c,document)).sort(compareVisualCandidates)};}
 function rawContentCandidates(slide,document,{hwVariants={}}={}){
  if(slide.blocks.some(b=>b.media?.length))slide={...slide,media:[...(slide.media||[]),...slide.blocks.flatMap(b=>b.media||[])]};
  const rejections=[],hw=hwCandidates(slide,document,{variants:hwVariants,rejections});

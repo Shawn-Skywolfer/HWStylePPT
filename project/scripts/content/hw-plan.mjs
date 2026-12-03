@@ -2,7 +2,8 @@ import {HW_DEFINITIONS} from '../../src/components/hw/contracts.mjs';
 import {validateHwProps,validateHwPlanningCapacity} from '../../assets/hw-template-view.mjs';
 import {hwVariant} from '../../assets/hw-template-geometry.mjs';
 import {orderedBoardBlocks} from './board-model.mjs';
-import {normalizeIconConfig,iconCount} from '../../assets/huawei-icons.mjs';
+import {iconCount} from '../../assets/huawei-icons.mjs';
+import {iconConfigForSlide} from './icon-plan.mjs';
 import {explicitFocusBlockId} from './visual-strategy.mjs';
 export const isHwSpecialData=slide=>slide.blocks.some(b=>['metric','table'].includes(b.data?.kind));
 export function hwCandidates(slide,document,{variants={},rejections=[]}={}){
@@ -42,7 +43,7 @@ export function hwCandidates(slide,document,{variants={},rejections=[]}={}){
   // every fixed-height card. Keep neutral evidence and map it explicitly there.
   const sources=[...new Set([slide.evidence,...blocks.map(b=>b.evidence)].filter(Boolean))],closing=sources.join('；');
   for(const card of cards)card.evidence='';
-  const props={title:slide.title,lead:slide.conclusion,closing,cards,variant:String(variant),layout:{mode:def.layout,nodes:cards.map(c=>({id:c.blockId})),edges},...(f==='icon'?{iconConfig:normalizeIconConfig(slide.visuals?.icons)}:{} )};
+  const props={title:slide.title,lead:slide.conclusion,closing,cards,variant:String(variant),layout:{mode:def.layout,nodes:cards.map(c=>({id:c.blockId})),edges},...(f==='icon'?{iconConfig:iconConfigForSlide(slide)}:{} )};
   if(metric)props.baselines=blocks.filter(b=>b.data.baseline!=null).map(b=>({blockId:b.blockId,value:b.data.baseline}));
   if(['media','mediaBento'].includes(f)){
    const max=f==='media'?(def.layout.endsWith('stagger')?cards.length:1):def.layout.endsWith('hero')?1:2;

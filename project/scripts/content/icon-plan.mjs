@@ -5,9 +5,17 @@ import {flowOrder} from './visual-plan.mjs';
 import {orderedBoardBlocks} from './board-model.mjs';
 import {charLength} from '../workflow/copy-contract.mjs';
 import {normalizeProps} from '../skill-workflow-utils.mjs';
+export function iconConfigForSlide(slide,blocks=slide.blocks){
+ const config=normalizeIconConfig(slide.visuals?.icons),hints={};
+ for(const [index,block] of blocks.entries()){
+  const hint=block.iconHints?.join(' ')||slide.designSpec?.iconHints?.[index]||slide.designSpec?.iconHints?.[0];
+  if(hint)hints[block.blockId]=hint;
+ }
+ return Object.keys(hints).length?{...config,hints}:config;
+}
 export function iconCandidates(slide,document,{rejections=[]}={}){
  if(slide.blocks.some(b=>b.data!=null)||slide.board?.mode==='free')return [];
- const blocks=flowOrder(orderedBoardBlocks(slide),slide.board?.edges||[],slide),cards=blocks.map(b=>({label:b.label,text:b.text,evidence:b.evidence})),ids=blocks.map(b=>b.blockId),config=normalizeIconConfig(slide.visuals?.icons),edges=(slide.board?.edges||[]).map(e=>({...e,from:e.from.replace(/^block:/,''),to:e.to.replace(/^block:/,'')})),intent=slide.title+' '+(slide.visualIntent||''),result=[];
+ const blocks=flowOrder(orderedBoardBlocks(slide),slide.board?.edges||[],slide),cards=blocks.map(b=>({label:b.label,text:b.text,evidence:b.evidence})),ids=blocks.map(b=>b.blockId),config=iconConfigForSlide(slide,blocks),edges=(slide.board?.edges||[]).map(e=>({...e,from:e.from.replace(/^block:/,''),to:e.to.replace(/^block:/,'')})),intent=slide.title+' '+(slide.visualIntent||''),result=[];
  for(const page of HUAWEI_ICON_PAGES){const mode=page.mode;if(blocks.length<page.iconSlots.min||blocks.length>page.iconSlots.max)continue;if(slide.media?.length&&mode!=='media'||mode==='media'&&slide.media?.length>1)continue;
   if(edges.length&&(!['risks','steps','roadmap'].includes(mode)||edges.some((e,i)=>!['sequence','causes'].includes(e.kind)||e.from!==ids[i]||e.to!==ids[i+1])||edges.length!==blocks.length-1)){rejections.push({layout:page.key,reason:'当前显式关系不能由此 ICON 版式完整表达；不得丢弃连线来强行换版'});continue;}
   if(['flow','hierarchy','comparison'].includes(slide.board?.mode)&&!edges.length&&slide.board.mode!=='flow'){rejections.push({layout:page.key,reason:'此 ICON 版式需要并列 columns 结构；当前为 '+slide.board.mode});continue;}

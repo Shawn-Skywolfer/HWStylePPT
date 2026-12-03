@@ -13,6 +13,7 @@ import {designDeck} from './deck-design.mjs';
 import {publicError} from './diagnostics.mjs';
 import {processLaunchError} from './runtime-readiness.mjs';
 import {assertCapacityReady} from './capacity-plan.mjs';
+import {applyAuthorizedDesignImages} from './design-media.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '../..');
 const require = createRequire(import.meta.url);
@@ -63,8 +64,10 @@ export async function executeGeneration(store, jobId, { preview = true,signal,on
     const savePlan=()=>{atomicJson(goal,compiled.goal);atomicJson(path.join(dir,'layout-utilization.json'),compiled.utilization);atomicJson(path.join(dir,'content-mapping.json'),compiled.mapping);atomicJson(path.join(dir,'visual-plan.json'),{version:3,design:designed.report,slides:compiled.mapping.slides.map(({slideId,layout,visualPlan})=>({slideId,layout,plan:visualPlan}))});};
     savePlan();
     const run=async(args,percent,detail)=>{signal?.throwIfAborted();const command=args.find(a=>/scripts\/.+\.(mjs|jsx)$/.test(a))||'node-command';onProgress({stage:command.replace(/^scripts\//,'').replace(/\.(mjs|jsx)$/,''),percent,detail});return runNode(args,ROOT,signal);};
-    const excluded={};
+    const excluded={},imageAttempts=new Map();
     for(let attempt=0;attempt<3;attempt++){
+    await applyAuthorizedDesignImages(store.dir,path.dirname(html),document,compiled,{signal,attempts:imageAttempts});
+    savePlan();
     logs.push(await run(['scripts/validate-goal-spec.mjs', goal],26,'正在校验完整主题库匹配与确认稿'));
     logs.push(await run(['--import', pathToFileURL(tsx).href, 'scripts/render-goal-deck.jsx', goal, html],30,'正在渲染 Theme17 页面'));
     if (project.migration?.sourceDir) copyMigratedMedia(project.migration.sourceDir, JSON.parse(fs.readFileSync(goal, 'utf8')), path.dirname(html));

@@ -76,7 +76,7 @@ function chooseVisualSequence(rows,{maxStates,maxUses=FIXED_LAYOUT_MAX_USES}){
  if(!reservation.ok)return {ok:false,reason:'duplicate-fixed-choice',row:reservation.row,states:0};
  const requested=reservation.requested;
  const maxCandidates=Math.max(1,...rows.map(r=>r.candidates?.length||1)),width=Math.max(8,Math.min(64,Math.floor(maxStates/Math.max(1,rows.length*maxCandidates))));
- const initial={selected:new Map(),counts:new Map(),assigned:new Map(),previous:null,recent:[],score:0,tiers:[0,0]};
+ const initial={selected:new Map(),counts:new Map(),assigned:new Map(),previous:null,recent:[],score:0,tiers:[0,0],designMatches:0};
  let beam=[initial],states=0;
  const reservedFor=(assigned,layout)=>Math.max(0,(requested.get(layout)||0)-(assigned.get(layout)||0));
  const usable=(state,candidate,row)=>{
@@ -99,12 +99,13 @@ function chooseVisualSequence(rows,{maxStates,maxUses=FIXED_LAYOUT_MAX_USES}){
     const selected=new Map(state.selected),counts=new Map(state.counts),assigned=new Map(state.assigned);selected.set(row.id,c);counts.set(c.layout,(counts.get(c.layout)||0)+1);if(row.requested===c.layout)assigned.set(c.layout,(assigned.get(c.layout)||0)+1);
     // Reading/semantic suitability dominates rhythm. Diversity must never
     // turn an ordinary causal chain into a spurious timeline just to vary.
-    const tiers=[...state.tiers],tier=c.visual?.priorityTier??2;if(!row.requested&&tier<2)tiers[tier]++;
-    next.push({selected,counts,assigned,previous:c,recent:[...state.recent,family].slice(-3),score:state.score+(c.score||0)+(c.visual?.quality||0)*2+novelty-penalty,tiers});
+    const designMatches=state.designMatches+Number(!!c.visual?.honorsDesign);
+    const tiers=[...state.tiers],tier=c.visual?.priorityTier??2;if(!row.requested&&!c.visual?.honorsDesign&&tier<2)tiers[tier]++;
+    next.push({selected,counts,assigned,previous:c,recent:[...state.recent,family].slice(-3),score:state.score+(c.score||0)+(c.visual?.quality||0)*2+novelty-penalty,tiers,designMatches});
    }
   }
   if(!next.length)return {ok:false,reason:'no-compatible-sequence',blocked:{index:i,id:row.id,layouts:row.candidates?.map(c=>c.layout)},states};
-  next.sort((a,b)=>b.tiers[0]-a.tiers[0]||b.tiers[1]-a.tiers[1]||b.score-a.score);beam=next.slice(0,width);
+  next.sort((a,b)=>b.designMatches-a.designMatches||b.tiers[0]-a.tiers[0]||b.tiers[1]-a.tiers[1]||b.score-a.score);beam=next.slice(0,width);
  }
  return {ok:true,selected:beam[0].selected,states,priority:'pictorial-or-3-icons-first-lexicographic',priorityCounts:beam[0].tiers,estimatedVisualScore:beam[0].score};
 }
