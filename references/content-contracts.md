@@ -49,3 +49,8 @@ AI换版及失败恢复共用单层选项界面：用户选择“按新版式整
 候选生成后以当前保存页核对编辑冲突。缓存 ID、renderSlot 和空样式默认值不参与编辑指纹；文字、数据、图片显示/素材和非空样式变化必须参与。冲突提供“保留当前页”与“替换改动并应用”，替换须明确确认，使用现有已校验候选，不重新调用模型。确认替换前重新核对状态，保存最新页作撤销快照；等待中再次编辑不得静默覆盖。应用阶段显示进度并防止重复提交，失败保留原页和候选，允许重新审阅，不强迫回脑图或重生候选。
 
 `PROJECT_STORAGE_FAILED` 是保存问题；`RENDER_BROWSER_CRASH / RENDER_BROWSER_UNAVAILABLE` 是浏览器校验中断；`WORKBENCH_CONNECTION_LOST` 是服务连接中断。不要据此删正文、强制换模式或重复调用模型。暂停/取消先中止当前执行，再保存状态；文件占用时明确显示尚未持久保存。继续从安全阶段重新运行，不声称断点续传。
+## 设计指令伴随层
+
+`document.designSpec` 包含 `tone`、`density`（`minimal`、`balanced`、`detailed`）、`paletteMode`（默认 `strict-huawei`，可选 `accent-allowed`、`dark-impact`）、`allowTracks`（默认开放 `template`、`canvas`、`visual`）、`autoImageGeneration`（默认关闭）及原文 `rawDirectives`。只有用户明确授权后才写入 `autoImageGeneration: true`。
+
+`slide.designSpec` 支持 `preferredTrack`、`composition`、`visualElements`、`iconHints`、`emphasis`、`paletteOverride`（`light`、`dark`、`accent`）、`canvasZones` 和原文 `rawDirectives`。分镜模式使用 `brief.workflowMode: "storyboard"`，页面展示文案沿用正文结构，设计指令随脑图节点元数据传递。

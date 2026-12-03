@@ -15,3 +15,4 @@
 #capacity-dialog footer{position:sticky;bottom:0;background:#fff;border-top:1px solid #ddd;padding-top:10px}
 #capacity-summary{max-width:410px;font-size:12px;line-height:1.5}
 .map-node.node-invalid{border-color:#c7000b;box-shadow:0 0 0 1px #c7000b;}
+#design-directives summary{cursor:pointer;font-weight:700;font-size:14px}#design-fields fieldset{border:1px solid var(--line);border-radius:5px;margin:10px 0;padding:4px 8px}#design-fields legend{font-size:11px;color:#777}#design-fields fieldset label{margin:4px 0}

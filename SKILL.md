@@ -13,7 +13,7 @@ description: "Create Huawei-style PPTs with Theme17. First ask whether to use fi
 
 安装文件齐全与生成依赖齐全分别检查：`readyForFineReview:true` 才进入脑图，生成前还需准备报告中缺少的依赖。不要把依赖问题说成脚本未安装，不在内网自动联网安装。自检不是浏览器或导出效果验收。
 
-DashiAI-PPT-Huawei-Lite 只保留 Theme17 华为风格。新任务首先在 Agent 对话中询问：“是否启动精细模式（脑图模式），先梳理并微调内容？”是：访谈、内容策划、脑图微调确认，再生成；否：访谈后由 Agent 拆解、提炼、优化并匹配版式，直接输出 PPT HTML 预览，不打开脑图。用户已明确“脑图审稿”或“直接生成 / 无需审稿”则不重复问。两种模式都遵循受众、场合和核心诉求，不能先打开网页再补做首次问答。
+DashiAI-PPT-Huawei-Lite 采用 Theme17 华为风格。新任务根据素材成熟度与设计具体度用 `route --input <文本>` 或 `route --source <文件>` 获取推荐，在 Agent 对话中确认模式。零散素材走精细模式（`fine`），逐页内容清晰且使用默认美学走标准直出（`direct`），有逐页构图、插画或视觉风格要求走分镜模式（`storyboard`）。用户已明确模式时直接沿用。先完成受众、场合与核心诉求的问答，再创建页面。分镜默认 `direct --mode storyboard`，明确要求审稿时用 `create --mode storyboard`。
 
 
 ## 界面交互
@@ -136,7 +136,7 @@ node <skill-root>/scripts/check_latest_version.mjs
 
 ## 生成原则
 
-先确定模式。可运行 `node <skill-root>/scripts/content-workbench.mjs route` 获取规范问题；未得到模式选择时不创建项目、不打开浏览器。选择精细模式后阅读 [references/content-mindmap.md](references/content-mindmap.md)。直出模式仍由 Agent 理解材料、提炼观点、按信息角色与版式容量优化逐页内容，不是把原文直接塞入固定卡片。CLI 不会用机械切句冒充内容策划。两种模式均保存原始输入、最初内容稿和生成快照；适配候选另存，未确认不得覆盖当前页面。
+先确认模式，再创建项目和打开浏览器。选择脑图审稿后阅读 [references/content-mindmap.md](references/content-mindmap.md)。三个模式均保存原始输入、最初内容稿和生成快照。分镜页把可发布文案写入内容块，把构图、视觉元素和原始指令写入 `designSpec`。适配候选另存，待确认后再应用。
 
 开始新 PPT 任务时，首先问模式，随后在 Agent 当前聊天窗口问清缺失的：① 主要受众及关注点；② 使用场合；③ 最重要要求 / 希望促成的判断或行动。已有答案不重复问；可将模式与缺失需求放在同一轮简短问题中。再按需确认时长、页数和图片授权。信息不足先等待，不生成草稿或网页。将实际回答写入 `brief`，包括 `workflowMode:"fine"` 或 `"direct"`；`confirmed:true` 表示需求来自用户回答或明确委托，不得编造。新建项目缺模式返回 `WORKFLOW_MODE_REQUIRED`；需求不全返回 `AGENT_INTAKE_REQUIRED`。已有项目恢复不重复强制访谈。
 

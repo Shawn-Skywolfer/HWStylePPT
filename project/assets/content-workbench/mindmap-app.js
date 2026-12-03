@@ -4,6 +4,7 @@ import {installBridgeUi} from '/bridge-ui.js';
 import {installCapacityUi} from '/capacity-ui.js';
 import {createWorkbenchSession} from '/workbench-session.js';
 import {contentIssues,assertContentReady} from '/content-requirements.mjs';
+import {DESIGN_TRACKS} from '/design-spec.mjs';
 const diagnosticsStyle=document.createElement('link');diagnosticsStyle.rel='stylesheet';diagnosticsStyle.href='/diagnostics.css';document.head.append(diagnosticsStyle);
 const generationStyle=document.createElement('link');generationStyle.rel='stylesheet';generationStyle.href='/generation-progress.css';document.head.append(generationStyle);
 const $=s=>document.querySelector(s),clone=x=>structuredClone(x),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),uid=p=>p+'-'+crypto.randomUUID();
@@ -37,6 +38,7 @@ function absorb(result,{edit=false}={}){
  if(!index.nodes.has(focusId))focusId='deck';
  renderOutline();renderMap();renderState();renderAi();renderActivity();diagnostics.sync();capacity.sync();
  const n=currentNode();if(edit||!editor||editor.id!==selectedId||(!editor.dirty&&editor.base.text!==n.text))renderEditor();
+ renderDesignCard();
  if(initial){initial=false;requestAnimationFrame(()=>fit());}
 }
 function transaction(change,label='修改脑图'){return serial(async()=>{
@@ -67,7 +69,54 @@ function locate(id,{center=true}={}){
  if(!index.nodes.has(id))return;if(focusId!=='deck'&&!layout.index.nodes.has(id))focusId='deck';
  for(let n=index.parents.get(id);n;n=index.parents.get(n.id))collapsed.delete(n.id);select(id);if(center){const n=layout.nodes.find(p=>p.id===id),r=$('#map-viewport').getBoundingClientRect();if(n){view.k=Math.max(.55,view.k);view.x=r.width/2-(n.x+n.w/2)*view.k;view.y=r.height/2-(n.y+n.h/2)*view.k;applyView();}}saveView();
 }
-function select(id){if(!index.nodes.has(id))return;if(editor?.id!==id){stash();editor=null;}selectedId=id;taskId=null;renderMap();renderOutline();renderEditor();renderAi();renderState();}
+function select(id){if(!index.nodes.has(id))return;if(editor?.id!==id){stash();editor=null;}selectedId=id;taskId=null;renderMap();renderOutline();renderEditor();renderDesignCard();renderAi();renderState();}
+let designCardKey;
+function renderDesignCard(){
+ const card=$('#design-directives'),form=$('#design-fields'),node=currentNode();
+ const deck=node.kind==='deck',owner=deck?node:index.nodes.get('s:'+node.slideId);
+ const base=owner.meta.designSpec,legacy=owner.meta.visualIntent||'';
+ const cardKey=JSON.stringify([owner.id,base,legacy]);
+ if(designCardKey===cardKey)return;
+ if(designCardKey && JSON.parse(designCardKey)[0]!==owner.id)card.open=false;
+ designCardKey=cardKey;
+ const design=base||{},trackLabels={template:'标准模板',canvas:'自由画布',visual:'视觉主导'};
+ const selectField=(key,label,options,fallback='')=>`<label>${label}<select name="${key}">${Object.entries(options).map(([id,name])=>`<option value="${id}" ${id===(design[key]??fallback)?'selected':''}>${name}</option>`).join('')}</select></label>`;
+ const area=(key,label,value=design[key])=>`<label>${label}<textarea name="${key}" rows="2">${esc(value)}</textarea></label>`;
+ const emphasis=design.emphasis==null?'':typeof design.emphasis==='string'?design.emphasis:JSON.stringify(design.emphasis);
+ form.innerHTML=(deck
+  ? area('tone','整体调性')+selectField('density','信息密度',{'':'默认',minimal:'简洁',balanced:'均衡',detailed:'详尽'})
+   + selectField('paletteMode','配色模式',{'strict-huawei':'标准华为','accent-allowed':'允许强调色','dark-impact':'深色'},'strict-huawei')
+   + `<fieldset><legend>允许轨道</legend>${DESIGN_TRACKS.map(track=>`<label class="check"><input name="allowTracks" type="checkbox" value="${track}" ${(design.allowTracks??DESIGN_TRACKS).includes(track)?'checked':''}>${trackLabels[track]}</label>`).join('')}</fieldset><label class="check"><input name="autoImageGeneration" type="checkbox" ${design.autoImageGeneration===true?'checked':''}>授权自动生图（可能产生费用）</label>`
+  : selectField('preferredTrack','首选轨道',{'':'自动',...trackLabels})+area('composition','构图')
+   + area('visualElements','视觉元素',Array.isArray(design.visualElements)?design.visualElements.join('\n'):design.visualElements)
+   + area('iconHints','图标关键词（每行一个）',design.iconHints?.join('\n'))+area('emphasis','强调内容',emphasis)
+   + selectField('paletteOverride','本页配色',{'':'随全套',light:'浅色',dark:'深色',accent:'强调色'})
+   + (legacy?area('visualIntent','视觉建议',legacy):''))
+  +area('rawDirectives','原始设计指令')+'<button type="submit">保存设计指令</button>';
+ const initial=new FormData(form);
+ form.onsubmit=async event=>{
+  event.preventDefault();
+  const changes=new FormData(form),updated=clone(design),button=form.querySelector('button');
+  for(const key of new Set([...initial.keys(),...changes.keys()])){
+   if(JSON.stringify(initial.getAll(key))===JSON.stringify(changes.getAll(key)))continue;
+   const value=changes.get(key)||'';
+   if(key==='allowTracks')updated[key]=changes.getAll(key);
+   else if(key==='autoImageGeneration')updated[key]=changes.has(key);
+   else if(key==='iconHints'||(key==='visualElements'&&Array.isArray(design[key])))updated[key]=value.split(/\r?\n/).filter(Boolean);
+   else if(key==='emphasis'&&/^\s*[\[{]/.test(value)){try{updated[key]=JSON.parse(value);}catch{updated[key]=value;}}
+   else if(key!=='visualIntent')updated[key]=value;
+  }
+  button.disabled=true;
+  try{
+   await transaction(root=>{
+    const target=indexTree(root).nodes.get(owner.id);
+    if(!target||JSON.stringify(target.meta.designSpec)!==JSON.stringify(base)||(target.meta.visualIntent||'')!==legacy)throw new Error('设计指令已被其他操作更新，请重新打开后再保存。');
+    if(JSON.stringify(updated)!==JSON.stringify(design))target.meta.designSpec=updated;
+    if(changes.has('visualIntent'))target.meta.visualIntent=changes.get('visualIntent');
+   },'编辑设计指令');
+  }catch(error){fail(error);}finally{button.disabled=false;}
+ };
+}
 function renderEditor(){
  const n=currentNode(),saved=readDraft(n.id);editor=saved||{id:n.id,base:{text:n.text,type:n.meta?.type,role:n.meta?.role},values:{text:n.text,type:n.meta?.type,role:n.meta?.role},dirty:false,paused:false,undo:[],redo:[]};
  $('#inspector-title').textContent=n.kind==='slide'?'页面观点':n.kind==='block'?'内容块标题':NODE_NAMES[n.kind];$('#node-kind').textContent=NODE_NAMES[n.kind];
@@ -91,7 +140,7 @@ $('#add-slide').onclick=()=>structural(root=>createChild(root,'deck'),'新增页
 $('#rename').onclick=editSelected;
 function modal(title,html){$('#modal-title').textContent=title;$('#modal-body').innerHTML=html;$('#modal-body').oninput=null;if(!$('#modal').open)$('#modal').showModal();}
 $('#close-modal').onclick=()=>$('#modal').close();
-$('#add-field').onclick=()=>{let n=currentNode();while(n&&!['slide','block'].includes(n.kind))n=index.parents.get(n.id);if(!n)return notify('请选择页面或内容块。');const id=n.id,fields=n.kind==='slide'?['conclusion','evidence','visualIntent']:['body','evidence','data'];modal('添加内容字段',fields.map(f=>`<button data-field="${f}">${NODE_NAMES[f]}</button>`).join(''));$('#modal-body').querySelectorAll('[data-field]').forEach(el=>el.onclick=()=>structural(root=>addField(root,id,el.dataset.field),'添加内容字段').then(()=>{$('#modal').close();editSelected();}).catch(fail));};
+$('#add-field').onclick=()=>{let n=currentNode();while(n&&!['slide','block'].includes(n.kind))n=index.parents.get(n.id);if(!n)return notify('请选择页面或内容块。');const id=n.id,fields=n.kind==='slide'?['conclusion','evidence']:['body','evidence','data'];modal('添加内容字段',fields.map(f=>`<button data-field="${f}">${NODE_NAMES[f]}</button>`).join(''));$('#modal-body').querySelectorAll('[data-field]').forEach(el=>el.onclick=()=>structural(root=>addField(root,id,el.dataset.field),'添加内容字段').then(()=>{$('#modal').close();editSelected();}).catch(fail));};
 $('#delete').onclick=()=>{const n=currentNode();if(n.kind==='deck')return notify('中心主题不能删除。');modal('删除节点',`<p>删除“${esc(n.text.slice(0,80)||NODE_NAMES[n.kind])}”及其所有子分支？此操作可撤销。</p><button id="delete-confirm" class="danger">确认删除</button><button id="delete-cancel">取消</button>`);$('#delete-cancel').onclick=()=>$('#modal').close();$('#delete-confirm').onclick=()=>{if(editor?.id===n.id){localStorage.removeItem(key('edit:'+editor.id));editor=null;}transaction(root=>removeNode(root,n.id),'删除脑图分支').then(()=>{$('#modal').close();locate(selectedId);}).catch(fail);};};
 $('#duplicate').onclick=()=>structural(root=>duplicateBranch(root,selectedId),'复制脑图分支').catch(fail);
 $('#slides').onclick=e=>{const el=e.target.closest('[data-slide]');if(el){collapsed.delete('s:'+el.dataset.slide);locate('s:'+el.dataset.slide);}};

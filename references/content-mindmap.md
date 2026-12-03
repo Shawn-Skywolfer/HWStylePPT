@@ -12,7 +12,7 @@
 
 先通过统一入口的 `doctor` 核对完整安装，再生成草稿。用户选择精细模式后，找不到脚本/示例、Node 未在 PATH、依赖不齐都不是降级直出的授权；按 [installation.md](installation.md) 定位根目录和恢复组件，未修复前停止。两种模式不等效。内置示例在 `project/examples/content-demo.json`；`content-draft.json` 为任务输出，不应在安装目录中搜索它。
 
-本文件用于已选择“精细模式”的分支。新任务先在 Agent 聊天中询问是否启用脑图精细梳理；没有选择不打开脑图。用户选择“否 / 直出”时，先完成受众、场合、核心诉求问答，再由 Agent 分析、拆解、提炼并视觉编排，使用 `direct --mode direct --plan ...` 直接打开 PPT HTML 预览，不经过本文件的脑图审稿步骤。需求记录写 `brief.workflowMode: "fine" | "direct"`，已有项目恢复保持兼容。
+本文件适用于精细模式和明确选择先审核文案的分镜模式。新任务可用 `route --input <文本>` 或 `route --source <文件>` 诊断，再在 Agent 聊天中确认。需求记录的 `brief.workflowMode` 可为 `fine`、`direct` 或 `storyboard`。标准直出用 `direct --mode direct`，分镜默认用 `direct --mode storyboard`，脑图审稿用 `create --mode fine` 或 `create --mode storyboard`。选择主题、页面或页面子节点后，可在右侧折叠式“设计指令卡”编辑对应的 `designSpec`。脑图与带注释的 Markdown 将设计指令存于节点元数据。
 
 1. 在 Agent 聊天窗口中询问缺失的受众、场合和最重要要求。按需明确目标行动、时长、页数和图片授权。此时不创建项目、不启动浏览器；等用户回答。已有要求不重复问，明确全权委托时记录实际假设。
 2. 基于回答分析材料前，按 `joint-visual-planning.md` 读取全库能力与候选约束；采用同一分档：图文＝实际3个及以上ICON > 其他ICON＝图表＝Highlight。结合关系、解释密度和真实素材/数据组织草稿，不先把所有页拆成统一卡片。生成中性内容及已确认 brief，标题给出论点，事实和数字有依据，不填模板 props。
@@ -82,7 +82,7 @@ Agent 先写这个 JSON 草稿，再由工作台生成可交互脑图与结构�
 
 | 命令 | 用途 |
 | --- | --- |
-| route | 未传 `--mode` 返回标准问询；`--mode fine或direct` 返回分支，无文件/浏览器副作用 |
+| route | `--input` 或 `--source` 返回诊断和推荐问询。使用 `--mode fine\|direct\|storyboard` 可查看对应分支。 |
 | fit-plan | `--plan draft.json [--out fitted.json]`；打开脑图前估算容量/无损分页，输出逐页报告，不改输入 |
 | direct | `--mode direct --plan Agent已提炼的内容.json --host 实际宿主`；不打开脑图，直接生成 PPT 预览 |
 | create | `--mode fine --plan draft.json [--brief brief.json] [--source source.md]`；模式和 brief 来自先前 Agent 对话 |

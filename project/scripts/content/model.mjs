@@ -4,6 +4,7 @@ import {normalizeBrief,briefReady} from './brief.mjs';
 import {reconcileContentTree} from './mindmap-model.mjs';
 import {normalizeIconConfig} from '../../assets/huawei-icons.mjs';
 import {contentIssues} from './content-requirements.mjs';
+import {normalizeDeckDesign,normalizeSlideDesign} from './design-spec.mjs';
 
 export class WorkbenchError extends Error {
   constructor(message, status = 400, code = 'INVALID_REQUEST') { super(message); this.status = status; this.code = code; }
@@ -22,6 +23,7 @@ export function normalizeDocument(input, { assignIds = false } = {}) {
   if (!input || !Array.isArray(input.slides) || !input.slides.length) throw new WorkbenchError('内容稿至少需要一页。');
   if (input.slides.length > 60) throw new WorkbenchError('P0 每个项目最多支持 60 页。');
   const ids = new Set();
+  const designSpec = normalizeDeckDesign(input.designSpec ?? input.deckDesign);
   const takeId = (value, prefix) => {
     const id = value || (assignIds ? uid(prefix) : '');
     if (!/^[a-zA-Z0-9_-]{1,120}$/.test(id) || ids.has(id)) throw new WorkbenchError(`无效或重复的稳定 ID：${id || '(空)'}`);
@@ -30,18 +32,22 @@ export function normalizeDocument(input, { assignIds = false } = {}) {
   return {
     title: text(input.title || '未命名汇报'), goal: text(input.goal), audience: text(input.audience||input.brief?.audience),
     brief:normalizeBrief(input.brief,input.audience),
+    ...(designSpec ? {designSpec} : {}),
     slides: input.slides.map((slide, index) => {
       if (!slide || (slide.blocks != null && !Array.isArray(slide.blocks)) || slide.blocks?.length > 100) throw new WorkbenchError('每页内容块必须是数组且不超过 100 个。');
+      const designSpec = normalizeSlideDesign(slide.designSpec ?? slide.slideDesign);
       const normalized = {
       slideId: takeId(slide.slideId, 'slide'), order: index + 1, role: text(slide.role || (index === 0 && !slide.blocks?.length ? 'cover' : 'body')),
       title: text(slide.title), conclusion: text(slide.conclusion), visualIntent: text(slide.visualIntent),
       status: ['draft', 'editing', 'confirmed'].includes(slide.status) ? slide.status : 'draft',
       version: Math.max(1, Number(slide.version) || 1),
+      ...(designSpec ? {designSpec} : {}),
       ...(slide.visuals?.icons?{visuals:{icons:normalizeIconConfig(slide.visuals.icons)}}:{}),
       ...(slide.pagination==='single'?{pagination:'single'}:{}),
       blocks: (slide.blocks || []).map(block => ({
         blockId: takeId(block.blockId, 'block'), type: text(block.type || 'paragraph'), label: text(block.label),
         text: text(block.text), evidence: text(block.evidence),
+        ...(Array.isArray(block.iconHints) ? {iconHints:block.iconHints.filter(hint=>typeof hint==='string')} : {}),
         ...(block.data == null ? {} : { data: clone(block.data) }),
         ...(block.media?.length?{media:contentMedia(block.media)}:{}),
         ...(block.origin ? { origin: clone(block.origin) } : {}),
