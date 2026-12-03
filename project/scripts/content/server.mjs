@@ -124,6 +124,7 @@ export function createWorkbenchServer(projectDir, { token = randomBytes(32).toSt
       }
       if (req.method !== 'GET' && req.method !== 'HEAD') throw new WorkbenchError('不支持的请求方法。', 405);
       const files = { '/': ['mindmap.html', 'text/html'], '/app.js': ['mindmap-app.js', 'application/javascript'], '/style.css': ['mindmap.css', 'text/css'],'/board-model.mjs':['../../scripts/content/board-model.mjs','application/javascript'],'/mindmap-model.mjs':['../../scripts/content/mindmap-model.mjs','application/javascript'] };
+      files['/design-spec.mjs']=['../../scripts/content/design-spec.mjs','application/javascript'];
       files['/diagnostics-ui.js']=['diagnostics-ui.js','application/javascript'];files['/diagnostics-model.mjs']=['../../scripts/content/diagnostics.mjs','application/javascript'];files['/diagnostics.css']=['diagnostics.css','text/css'];
       files['/generation-progress.css']=['generation-progress.css','text/css'];
       files['/bridge-ui.js']=['bridge-ui.js','application/javascript'];

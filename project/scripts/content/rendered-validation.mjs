@@ -76,7 +76,8 @@ export async function validateRenderedContent(pptDir,document,goal,{signal,scree
   for(let index=0;index<document.slides.length;index++){
    const slide=document.slides[index],rendered=pages[index],authored=goal.slides[index];if(!rendered){errors.push(`第 ${index+1} 页未渲染`);continue;}
    const errorCount=errors.length;
-   if(authored.layout.startsWith('theme17_content_')||authored.layout.startsWith('theme17_chart_hw_')){
+   const progressive=['theme17_canvas_composed','theme17_visual_hero'].includes(authored.layout);
+   if(progressive||authored.layout.startsWith('theme17_content_')||authored.layout.startsWith('theme17_chart_hw_')){
     if(!rendered.native){errors.push(`第 ${index+1} 页没有语义渲染节点`);continue;}
     const pageMapping=mapping?.slides.find(s=>s.slideId===slide.slideId),consolidated=/^theme17_(content|chart)_hw_/.test(authored.layout)&&pageMapping?.blocks?.some(b=>b.fields?.evidence==='props.closing');
     for(const[field,value]of Object.entries({title:slide.title,conclusion:slide.conclusion,evidence:authored.layout.startsWith('theme17_chart_hw_')||consolidated?authored.props.closing:slide.evidence}))if((rendered.fields[field]||'')!==value)errors.push(`第 ${index+1} 页 ${field} 与确认稿不一致`);
@@ -87,6 +88,10 @@ export async function validateRenderedContent(pptDir,document,goal,{signal,scree
     for(const block of body){const matches=rendered.cards.filter(card=>card.id===block.blockId);if(matches.length!==1){errors.push(`内容块 ${block.blockId} 未唯一呈现`);continue;}for(const field of ['label','text','evidence']){if(field==='evidence'&&consolidated&&pageMapping.blocks.find(b=>b.blockId===block.blockId)?.fields?.evidence==='props.closing'){if(block.evidence&&!String(rendered.fields.evidence||'').includes(block.evidence))errors.push(`内容块 ${block.blockId} 的完整来源缺失`);}else if((matches[0].fields[field]||'')!==block[field])errors.push(`内容块 ${block.blockId} 的 ${field} 丢失、改写或串位`);}}}
     if(chartBlock){const c=rendered.chart,d=chartBlock.data,norm=v=>String(v||'').replace(/\s+/g,'');if(!c||c.type!==authored.props.chart.type||c.caption!==chartBlock.label)errors.push(`第 ${index+1} 页图表类型或标题不一致`);if(!c||c.values.length!==d.values.length||c.values.some((v,i)=>!Number.isFinite(v)||Math.abs(v-d.values[i])>.005))errors.push(`第 ${index+1} 页图表可见几何与真实数值不一致`);if(!c||d.labels.some((label,i)=>!norm(c.labels[i]).includes(norm(label))))errors.push(`第 ${index+1} 页图表标签缺失或串位`);if(chartBlock.text&&(!c||!norm(pageMapping?.blocks?.find(b=>b.blockId===chartBlock.blockId)?.fields?.text==='props.closing'?rendered.fields.evidence:c.text).includes(norm(chartBlock.text))))errors.push(`第 ${index+1} 页图表说明未在原稿可见区域呈现`);if(d.unit&&(!c||!c.text.includes(d.unit)))errors.push(`第 ${index+1} 页图表单位未显示`);}
     const expected=authored.props.layout.edges;if(JSON.stringify(rendered.edges)!==JSON.stringify(expected.map(e=>({from:e.from,to:e.to,kind:e.kind,label:e.label}))))errors.push(`第 ${index+1} 页关系连线未完整呈现`);
+    if(progressive)for(const block of body){
+     const fields=rendered.cards.find(card=>card.id===block.blockId)?.fields;
+     for(const key of ['value','unit','delta','detail','baseline'])if((fields?.['metric'+key[0].toUpperCase()+key.slice(1)]||'')!==String(block.data?.[key]??''))errors.push(`内容块 ${block.blockId} 的指标 ${key} 不一致`);
+    }
     if((authored.layout.startsWith('theme17_content_icon_')||authored.layout.includes('_hw_icon_'))&&rendered.iconCount!==iconCount(authored.props.cards,authored.props.layout.nodes,authored.props.iconConfig))errors.push(`第 ${index+1} 页 ICON 数量与版式配置不一致`);
     if(rendered.imagesReady===false)errors.push(`第 ${index+1} 页存在未加载的图片`);
     errors.push(...rendered.failures.map(value=>`第 ${index+1} 页：${value}`));bindingIssues.push(...(rendered.nativeIssues||[]).map(issue=>({page:index+1,...issue})));if(!rendered.brandReady)errors.push(`第 ${index+1} 页华为 LOGO 未加载`);

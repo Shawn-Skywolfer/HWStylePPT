@@ -1,5 +1,6 @@
 // Shared, dependency-free Markdown/tree adapter. No HTML from user input is run.
 import {defaultBoard} from './board-model.mjs';
+import {remapDesignBlockIds} from './design-spec.mjs';
 const clone=x=>structuredClone(x),newId=prefix=>prefix+'-'+crypto.randomUUID();
 export const NODE_NAMES={deck:'主题',slide:'页面论点',block:'内容块',body:'正文',detail:'子要点',conclusion:'核心结论',evidence:'证据 / 来源',visualIntent:'视觉建议',data:'结构化数据'};
 // Start with the topic and slide titles only. Descendants remain available on demand.
@@ -26,10 +27,10 @@ export function reconcileContentTree(value,text){
  const strip=n=>({id:n.id,text:n.text,children:n.children.map(strip)});const next=strip(root);return bodyText(next)===text?next:null;
 }
 export function documentToTree(doc){
- const root={id:'deck',kind:'deck',text:doc.title||'',meta:omit(doc,['title','slides']),children:[]};
+ const root={id:'deck',kind:'deck',text:doc.title||'',meta:clone(omit(doc,['title','slides'])),children:[]};
  for(const s of doc.slides){
-  const page={id:'s:'+s.slideId,kind:'slide',slideId:s.slideId,text:s.title,meta:{...omit(s,['title','conclusion','evidence','visualIntent','blocks']),mindmapBlockOrder:s.blocks.map(b=>b.blockId)},children:[]};
-  for(const field of ['conclusion','evidence','visualIntent'])if(s[field])page.children.push({id:'f:'+s.slideId+':'+field,kind:field,slideId:s.slideId,text:s[field],children:[]});
+  const page={id:'s:'+s.slideId,kind:'slide',slideId:s.slideId,text:s.title,meta:clone({...omit(s,['title','conclusion','evidence','blocks']),mindmapBlockOrder:s.blocks.map(b=>b.blockId)}),children:[]};
+  for(const field of ['conclusion','evidence'])if(s[field])page.children.push({id:'f:'+s.slideId+':'+field,kind:field,slideId:s.slideId,text:s[field],children:[]});
   for(const b of s.blocks){
    const node={id:'b:'+b.blockId,kind:'block',slideId:s.slideId,blockId:b.blockId,text:b.label,meta:omit(b,['label','text','evidence','data','contentTree']),children:[]};
    const body=b.contentTree&&bodyText(b.contentTree)===b.text?clone(b.contentTree):{id:'t:'+b.blockId,text:b.text,children:[]};
@@ -50,7 +51,7 @@ export function treeToDocument(root){
  indexTree(root);if(root.kind!=='deck'||!root.children.length||root.children.some(n=>n.kind!=='slide'))throw new Error('中心主题下必须有至少一个页面分支。');
  const doc={...clone(root.meta||{}),title:root.text,slides:[]};
  for(const p of root.children){
-  const s={...clone(omit(p.meta||{},['mindmapBlockOrder'])),slideId:p.slideId,title:p.text,conclusion:'',evidence:'',visualIntent:'',blocks:[]};
+  const s={...clone(omit(p.meta||{},['mindmapBlockOrder'])),slideId:p.slideId,title:p.text,conclusion:'',evidence:'',visualIntent:p.meta?.visualIntent||'',blocks:[]};
   const seen=new Set();
   for(const n of p.children){
    if(['conclusion','evidence','visualIntent'].includes(n.kind)){if(seen.has(n.kind)||n.children.length)throw new Error('页面字段重复或包含不支持的子层级。');seen.add(n.kind);s[n.kind]=n.text;continue;}
@@ -90,7 +91,7 @@ export function createSibling(root,id){
 }
 export function addField(root,id,kind){
  const {nodes,parents}=indexTree(root);let n=nodes.get(id);while(n&&!['slide','block'].includes(n.kind))n=parents.get(n.id);
- if(!n||!(n.kind==='slide'?['conclusion','evidence','visualIntent']:['body','evidence','data']).includes(kind))throw new Error('此节点不支持该字段。');
+ if(!n||!(n.kind==='slide'?['conclusion','evidence']:['body','evidence','data']).includes(kind))throw new Error('此节点不支持该字段。');
  const old=n.children.find(c=>c.kind===kind);if(old)return old.id;
  const f={id:newId('field'),kind,slideId:n.slideId,...(n.blockId?{blockId:n.blockId}:{}),text:kind==='data'?'{"kind":"bar","labels":[],"values":[],"unit":""}':'',children:[]};n.children.push(f);return f.id;
 }
@@ -117,6 +118,7 @@ export function duplicateBranch(root,id){
   x.slideId=slides.get(x.slideId)||x.slideId;if(x.blockId)x.blockId=blocks.get(x.blockId)||x.blockId;
   x.id=x.kind==='slide'?'s:'+x.slideId:x.kind==='block'?'b:'+x.blockId:x.kind==='body'?'t:'+x.blockId:x.kind==='detail'?newId('note'):x.kind==='evidence'&&x.blockId?'e:'+x.blockId:x.kind==='data'?'d:'+x.blockId:'f:'+x.slideId+':'+x.kind;
   if(x.meta){if(x.meta.slideId)x.meta.slideId=slides.get(x.meta.slideId)||x.meta.slideId;if(x.meta.blockId)x.meta.blockId=blocks.get(x.meta.blockId)||x.meta.blockId;if(x.meta.mindmapBlockOrder)x.meta.mindmapBlockOrder=x.meta.mindmapBlockOrder.map(id=>blocks.get(id)||id);if(x.meta.board){x.meta.board.nodes.forEach(n=>n.nodeId=mapped(n.nodeId));x.meta.board.edges.forEach(e=>{e.from=mapped(e.from);e.to=mapped(e.to);});}}
+  if(x.kind==='slide' && x.meta?.designSpec)remapDesignBlockIds(x.meta.designSpec,blocks);
   x.children.forEach(renew);
  };renew(copy);p.children.splice(p.children.indexOf(n)+1,0,copy);return copy.id;
 }

@@ -6282,7 +6282,7 @@ refreshRailCatalog();
     return viewModel?.model?.slides?.find(item => item.id === slideId)?.props || {};
   }
 
-  function getImageVisibilitySpecs(controls, values){
+  function getImageVisibilitySpecs(controls, values, slide){
     const specs=[];
     const usedCountKeys=new Set();
     const append=(imageControl,countControl)=>{
@@ -6292,13 +6292,15 @@ refreshRailCatalog();
         .filter(Number.isFinite);
       const configuredMax = Number(countControl.max);
       const valueMax = Math.max(0, Number(values?.[countControl.key]) || 0);
-      const max = Math.max(
+      const declaredMax = Math.max(
         1,
         Number.isFinite(configuredMax) ? configuredMax : 0,
         optionValues.length ? Math.max(...optionValues) : 0,
         valueMax,
       );
-      specs.push({imageControl, countControl, max:Math.min(12, Math.round(max))});
+      const actualMax = countControl.key==='imageCount' ? window.__hwMediaSlotCount?.(slide, values) : undefined;
+      const max=Math.min(12,Math.round(actualMax??declaredMax));
+      if(max>0) specs.push({imageControl, countControl, max});
       usedCountKeys.add(countControl.key);
     };
     (controls || []).forEach(imageControl=>{
@@ -6331,7 +6333,7 @@ refreshRailCatalog();
         : null;
       const visibility = Array.from(
         {length:spec.max},
-        (_, index) => savedVisibility ? savedVisibility[index] !== false : index < current,
+        (_, index) => savedVisibility?.[index] ?? (index < current && (spec.countControl.key!=='imageCount'||values.imageVisible?.[index]!==false)),
       );
       const section = document.createElement('section');
       section.className = 'preview-media-controls';
@@ -6375,6 +6377,7 @@ refreshRailCatalog();
               0,
             );
             updateCurrentProp(spec.countControl, nextCount, {
+              mediaVisibility:{enabled:item.value,index,key:spec.countControl.key},
               extra:{
                 __mediaSlotVisibility:{
                   ...savedVisibilityMap,
@@ -6430,7 +6433,7 @@ refreshRailCatalog();
     values.editorTextColor = selectedTextTarget
       ? getTypographyTargetColor(values, selectedTypographyTargetId)
       : '';
-    const imageVisibilitySpecs = getImageVisibilitySpecs(controls, values);
+    const imageVisibilitySpecs = getImageVisibilitySpecs(controls, values, slide);
     const imageListCountKeys = new Set(imageVisibilitySpecs.map(spec => spec.countControl.key));
     const imageListControlKeys = new Set(imageVisibilitySpecs.map(spec => spec.imageControl.key));
     propsField.classList.remove('is-hidden');
@@ -7278,7 +7281,7 @@ refreshRailCatalog();
     }
     Object.assign(values, opts.extra || {});
     const unicornRefresh = control.key === 'backgroundMode' || control.key === 'unicornScene';
-    const applied = applyPropValues(slide, values, {unicornRefresh});
+    const applied = applyPropValues(slide, values, {unicornRefresh,mediaVisibility:opts.mediaVisibility});
     if(applied === false){if(control.key==='variant')window.__offerHwVariantAdaptation?.(slide,String(value));renderPropControls({skipApply:true});return false;}
     pushSlidePropHistory(slide, before, applied || values, control.key, opts);
     if(opts.render !== false) renderPropControls({skipApply:true});
@@ -8284,6 +8287,7 @@ refreshRailCatalog();
     const slide=getCurrentSlide(),text=getSelectedTypographyTarget(slide),shape=getSelectedShapeTarget(slide);
     if(event.key==='Escape'){window.__clearDeckObjectSelection();return;}
     if(event.key==='Enter' && text){event.preventDefault();const el=text.closest('[data-editable-id]')||text;el.focus({preventScroll:true});const r=document.createRange();r.selectNodeContents(el);r.collapse(false);getSelection()?.removeAllRanges();getSelection()?.addRange(r);return;}
+    if(event.key==='Delete' && window.__consoleCanvas?.hasSelection()) return;
     if(event.key!=='Delete' || (!text&&!shape)) return;
     event.preventDefault();event.stopImmediatePropagation();
     if(text){window.__deleteEditableTextElement?.(text.closest('[data-editable-id]')||text);window.__clearDeckObjectSelection();return;}
@@ -8317,25 +8321,40 @@ refreshRailCatalog();
     if(!slide) return;
     const root = slide.querySelector('[data-prop-controls]');
     if(!root) return;
-    const specs = getImageVisibilitySpecs(parsePropControls(root), values);
+    const specs = getImageVisibilitySpecs(parsePropControls(root), values, slide);
     const visibility = [];
     specs.forEach(spec => {
       const current = Math.max(0, Math.min(spec.max, Math.round(Number(values?.[spec.countControl.key]) || 0)));
       const saved = values?.__mediaSlotVisibility?.[spec.countControl.key];
       for(let index = 0; index < spec.max; index += 1){
-        visibility.push(Array.isArray(saved) ? saved[index] !== false : index < current);
+        visibility.push(saved?.[index] ?? (index < current && (spec.countControl.key!=='imageCount'||values.imageVisible?.[index]!==false)));
       }
     });
-    const hosts = [...slide.querySelectorAll('[data-dashi-host-image-slot]')];
+    const hosts = [...slide.querySelectorAll('[data-dashi-host-image-slot]:not([data-console-object-id])')];
     hosts.forEach((host, index) => {
-      if(index >= visibility.length){
-        host.removeAttribute('data-dashi-media-slot-hidden');
-        return;
-      }
-      const visibilityIndex=host.hasAttribute('data-hw-media')?Number(host.dataset.dashiImageIndex):index;
-      if(visibility[visibilityIndex] === false) host.setAttribute('data-dashi-media-slot-hidden', 'true');
+      // React may omit hidden hosts altogether. Use the stable slot index
+      // rather than re-numbering the remaining elements.
+      const slot=host.dataset.dashiImageIndex;
+      const visibilityIndex=specs.length===1&&slot!=null ? Number(slot) : index;
+      if(visibility[visibilityIndex]===false)host.dataset.dashiMediaSlotHidden='true';
       else host.removeAttribute('data-dashi-media-slot-hidden');
     });
+  }
+
+  function renderProgressiveMedia(slide, values){
+    const slot=slide.querySelector('[data-progressive-slot]');
+    if(!slot)return false;
+    const item=values.images?.[0],src=typeof item==='string'?item:item?.src,enabled=Number(values.imageCount)>0;
+    slot.hidden=!enabled;
+    slot.parentElement.querySelector('[data-progressive-default]').hidden=enabled&&!!src;
+    let image=slot.querySelector('img');
+    if(!enabled||!src){image?.remove();return true;}
+    if(!image){image=document.createElement('img');image.alt='';slot.prepend(image);}
+    if(image.getAttribute('src')!==src)image.src=src;
+    if(item?.crop)image.dataset.dashiCrop=JSON.stringify(item.crop);
+    else image.removeAttribute('data-dashi-crop');
+    window.__syncPictureCrops?.(slide);
+    return true;
   }
 
   function applyPropValues(slide, values, opts = {}){
@@ -8344,15 +8363,38 @@ refreshRailCatalog();
     if(!root) return;
     let next = {...parsePropDefaults(root), ...getSlideSourceProps(slide), ...(values || {})};
     try{next=window.__normalizeHwTemplateProps?.(slide,next)||next;window.__dashiChartItems?.validate(slide.dataset.vmLayout,next);window.__validateHwTemplate?.(slide,next);}catch(error){window.__showHwError?.(error);return false;}
-    window.__dashiChartItems?.prepareText(slide,getSlidePropValues(slide),next);
-    if(opts.persist !== false) viewModel?.setProps?.(slide.dataset.vmSlideId, next);
-    if(opts.persist !== false) window.__markOverviewThumbDirty?.(slide);
+    const before=getSlidePropValues(slide);
+    window.__dashiChartItems?.prepareText(slide,before,next);
     if(opts.unicornRefresh){
       slide.querySelectorAll('.bt-unicorn-frame').forEach(frame => window.__resetUnicornSceneFrame?.(frame));
     }
+    const persistProps=()=>{
+      if(opts.persist !== false) viewModel?.setProps?.(slide.dataset.vmSlideId, next);
+      if(opts.persist !== false) window.__markOverviewThumbDirty?.(slide);
+    };
+    if(!opts.mediaVisibility)persistProps();
     const runtimeNext = {...next};
     TYPOGRAPHY_PROP_KEYS.forEach(key => delete runtimeNext[key]);
-    if(window.__renderHwTemplate?.(slide, runtimeNext)||window.__renderNativeIcons?.(slide, runtimeNext)||window.__renderNativeChart?.(slide, runtimeNext)||window.__renderRuntimeSlide?.(slide, runtimeNext)){
+    let rendered;
+    try{
+      rendered=renderProgressiveMedia(slide,runtimeNext)||window.__renderHwTemplate?.(slide, runtimeNext)||window.__renderNativeIcons?.(slide, runtimeNext)||window.__renderNativeChart?.(slide, runtimeNext)||window.__renderRuntimeSlide?.(slide, runtimeNext);
+      if(opts.mediaVisibility&&!rendered)throw new Error('此版式未能更新图片框。');
+      if(opts.mediaVisibility?.enabled){
+        syncIndependentMediaSlotVisibility(slide,next);
+        const specs=getImageVisibilitySpecs(parsePropControls(root),next,slide);
+        const offset=specs.slice(0,specs.findIndex(s=>s.countControl.key===opts.mediaVisibility.key)).reduce((n,s)=>n+s.max,0);
+        const index=opts.mediaVisibility.index+offset;
+        const hosts=[...slide.querySelectorAll('[data-dashi-host-image-slot]:not([data-console-object-id])')];
+        const host=specs.length===1?hosts.find(el=>el.dataset.dashiImageIndex===String(index))||hosts[index]:hosts[index];
+        if(!host||host.getBoundingClientRect().width<1||host.getBoundingClientRect().height<1)throw new Error('当前版式没有可用的这个图片框。可换一个带图版式，或先适配正文后再试。');
+      }
+    }catch(error){
+      if(!opts.mediaVisibility)throw error;
+      if(rendered)applyPropValues(slide,before,{persist:false});
+      window.__showHwError?.(error);return false;
+    }
+    if(opts.mediaVisibility)persistProps();
+    if(rendered){
       window.__initEditableText?.(slide);
       // A control-panel tweak re-renders the already-active slide in place —
       // not a slide entry/transition. `skipMotion` avoids replaying theme10's
@@ -9955,7 +9997,7 @@ refreshRailCatalog();
       ...(root.querySelectorAll?.('[data-editable-id]') || []),
     ];
     editable.forEach(el => {
-      if(enabled){
+      if(enabled && (!el.closest('[data-console-object-id]') || el.dataset.canvasEditing==='true')){
         el.setAttribute('contenteditable', 'true');
         el.setAttribute('spellcheck', 'false');
         el.setAttribute('role', 'textbox');
@@ -9971,7 +10013,7 @@ refreshRailCatalog();
     if(!canEditDeck()) return;
     if(e.defaultPrevented || (e.button !== undefined && e.button !== 0)) return;
     const target = e.target instanceof Element ? e.target : null;
-    if(!target || !deck.contains(target)) return;
+    if(!target || !deck.contains(target) || target.closest('[data-console-object-id]')) return;
     if(target.closest('button,input,textarea,select,a,#preview-panel,#preview-panel-collapse')) return;
     if(window.__isDeckFileSlotTarget?.(target)) return;
     const direct=target.closest('[contenteditable="true"],[contenteditable="plaintext-only"],[role="textbox"]');
@@ -10605,10 +10647,39 @@ refreshRailCatalog();
   const deckRoot=document.getElementById('deck');
   if(!deckRoot) return;
   const SLOT='[data-dashi-host-image-slot="true"]';
-  const CROPPED_EVENT='__dashiCroppedMediaDrop';
+  const originalStyles=new WeakMap(),cropKeys=['position','maxWidth','maxHeight','objectFit','width','height','left','top'];
+  const applyCrop=(slot)=>{
+    const image=slot?.querySelector('img');
+    if(!image?.naturalWidth||!slot.clientWidth||!slot.clientHeight)return;
+    if(!image.hasAttribute('data-dashi-crop')){const prev=originalStyles.get(image);if(prev){Object.assign(image.style,prev);originalStyles.delete(image);}return;}
+    let crop;try{crop=JSON.parse(image.dataset.dashiCrop);}catch{return;}
+    if(!originalStyles.has(image))originalStyles.set(image,Object.fromEntries(cropKeys.map(k=>[k,image.style[k]])));
+    const {width,height,x,y}=cropMetrics(image.naturalWidth,image.naturalHeight,slot.clientWidth,slot.clientHeight,crop);
+    Object.assign(image.style,{position:'absolute',maxWidth:'none',maxHeight:'none',objectFit:'fill',width:width/slot.clientWidth*100+'%',height:height/slot.clientHeight*100+'%',left:x/slot.clientWidth*100+'%',top:y/slot.clientHeight*100+'%'});
+    if(!slot.matches('[data-console-object-id]'))slot.style.overflow='hidden';
+  };
+  function cropMetrics(sw,sh,w,h,crop={}){
+    const zoom=Math.min(3,Math.max(1,Number(crop.zoom)||1)),scale=Math.max(w/sw,h/sh)*zoom;
+    const width=sw*scale,height=sh*scale;
+    const offset=(frame,size,center)=>Math.min(0,Math.max(frame-size,frame/2-(Number.isFinite(center)?center:.5)*size));
+    return {width,height,x:offset(w,width,crop.cx),y:offset(h,height,crop.cy)};
+  }
+  const observed=new WeakSet(),sizing=new ResizeObserver(entries=>entries.forEach(({target})=>applyCrop(target)));
 
   function decorateSlot(slot){
     if(!(slot instanceof Element)) return;
+    const picture=slot.querySelector('img');
+    if(picture&&slot.closest('.imported-theme-root')){
+      const item=window.__layoutEditor?.getProps(slot.closest('.slide'))?.images?.[Number(slot.dataset.dashiImageIndex)];
+      if(item?.crop)picture.dataset.dashiCrop=JSON.stringify(item.crop);
+      else picture.removeAttribute('data-dashi-crop');
+    }
+    if(!slot.querySelector('video')){
+      slot.tabIndex=0;slot.setAttribute('role','button');
+      slot.setAttribute('aria-label',window.__deckI18n?.ui?.(picture?'裁切图片':'选择图片来源')||(picture?'裁切图片':'选择图片来源'));
+    }
+    if(picture?.hasAttribute('data-dashi-crop')&&!observed.has(slot)){observed.add(slot);sizing.observe(slot);}
+    applyCrop(slot);
     const empty=[...slot.children].find(child=>child instanceof HTMLElement&&child.textContent.trim()==='DROP MEDIA');
     if(empty){
       empty.textContent=window.__deckI18n?.ui?.('点击上传图片')||'点击上传图片';
@@ -10635,6 +10706,7 @@ refreshRailCatalog();
   const observer=new MutationObserver(records=>{
     records.forEach(record=>{
       decorateSlot(record.target.closest?.(SLOT));
+      record.removedNodes.forEach(node=>{if(node instanceof Element){for(const slot of [...(node.matches(SLOT)?[node]:[]),...node.querySelectorAll(SLOT)]){if(!slot.isConnected&&observed.has(slot)){sizing.unobserve(slot);observed.delete(slot);}}}});
       record.addedNodes.forEach(node=>{
         if(!(node instanceof Element)) return;
         decorateSlot(node.closest?.(SLOT));
@@ -10646,28 +10718,29 @@ refreshRailCatalog();
   });
   observer.observe(deckRoot,{childList:true,subtree:true});
   decorateAll();
+  deckRoot.addEventListener('load',event=>{if(event.target.matches?.('img'))decorateSlot(event.target.closest(SLOT));},true);
+  window.__syncPictureCrops=slide=>slide?.querySelectorAll(SLOT).forEach(decorateSlot);
 
-  function readImage(file){
+  function imageUrl(file){
     return new Promise(resolve=>{
       const reader=new FileReader();
-      reader.onload=()=>{
-        const image=new Image();
-        image.onload=()=>resolve(image.naturalWidth*image.naturalHeight>40000000?null:{image,width:image.naturalWidth||1,height:image.naturalHeight||1});
-        image.onerror=()=>resolve(null);
-        image.src=reader.result;
-      };
+      reader.onload=()=>resolve(reader.result);
       reader.onerror=()=>resolve(null);
       reader.readAsDataURL(file);
     });
   }
 
-  async function openCropper(file,requestedRatio){
-    const source=await readImage(file);
+  async function openCropper(src,requestedRatio,initial={},replace){
+    const image=new Image();
+    const source=await new Promise(resolve=>{
+      image.onload=()=>resolve(image.naturalWidth*image.naturalHeight>40000000?null:{image,width:image.naturalWidth,height:image.naturalHeight});
+      image.onerror=()=>resolve(null);image.src=src;
+    });
     if(!source) throw new Error('图片无法解码，或超过 4000 万像素，请更换较小的 PNG / JPEG / WebP 图片');
     const numericRatio=Number(requestedRatio);
     const ratio=Number.isFinite(numericRatio)&&numericRatio>0?numericRatio:source.width/source.height;
     const canvas=document.createElement('canvas');
-    canvas.width=Math.max(640,Math.min(1400,source.width));
+    canvas.width=Math.max(1,Math.round(Math.min(1100,900*ratio)));
     canvas.height=Math.max(1,Math.round(canvas.width/ratio));
     const ctx=canvas.getContext('2d');
     if(!ctx) return null;
@@ -10696,6 +10769,10 @@ refreshRailCatalog();
       document.body.appendChild(overlay);
       const zoomInput=overlay.querySelector('input[type="range"]');
       const confirm=overlay.querySelector('[data-confirm]');
+      if(replace){
+        const button=document.createElement('button');button.type='button';button.textContent=window.__deckI18n?.ui?.('更换图片')||'更换图片';
+        button.addEventListener('click',()=>{finish(null);replace();});confirm.parentElement.prepend(button);
+      }
       let zoom=1,offsetX=0,offsetY=0,dragging=false,pointerId=null,lastX=0,lastY=0,done=false;
       const metrics=()=>{
         const base=Math.max(canvas.width/source.width,canvas.height/source.height);
@@ -10713,12 +10790,6 @@ refreshRailCatalog();
         ctx.clearRect(0,0,canvas.width,canvas.height);
         ctx.drawImage(source.image,offsetX,offsetY,size.width,size.height);
       };
-      const center=()=>{
-        const size=metrics();
-        offsetX=(canvas.width-size.width)/2;
-        offsetY=(canvas.height-size.height)/2;
-        draw();
-      };
       const finish=value=>{
         if(done) return;
         done=true;
@@ -10728,7 +10799,7 @@ refreshRailCatalog();
       };
       const onKeyDown=event=>{
         if(event.key==='Escape'){
-          event.preventDefault();
+          event.preventDefault();event.stopImmediatePropagation();
           finish(null);
         }
       };
@@ -10765,9 +10836,13 @@ refreshRailCatalog();
       canvas.addEventListener('pointerup',stopDragging);
       canvas.addEventListener('pointercancel',stopDragging);
       confirm.addEventListener('click',()=>{
-        canvas.toBlob(blob=>finish(blob),'image/webp',.9);
+        const size=metrics();
+        finish({src,kind:'image',width:source.width,height:source.height,ratio:source.width/source.height,
+          crop:{zoom,cx:(canvas.width/2-offsetX)/size.width,cy:(canvas.height/2-offsetY)/size.height}});
       });
-      center();
+      const start=cropMetrics(source.width,source.height,canvas.width,canvas.height,initial);
+      zoom=Math.min(3,Math.max(1,Number(initial.zoom)||1));zoomInput.value=String(zoom);
+      offsetX=start.x;offsetY=start.y;draw();
       confirm.focus();
     });
   }
@@ -10777,49 +10852,70 @@ refreshRailCatalog();
     return rect.width&&rect.height?rect.width/rect.height:16/9;
   }
 
-  function dispatchCroppedFile(slot,file,blob){
-    if(!blob) return;
-    const stem=(file.name||'image').replace(/\.[^.]+$/,'');
-    const cropped=new File([blob],`${stem}-cropped.webp`,{type:'image/webp'});
-    const transfer=new DataTransfer();
-    transfer.items.add(cropped);
-    const dropEvent=new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer:transfer});
-    Object.defineProperty(dropEvent,CROPPED_EVENT,{value:true});
-    slot.dispatchEvent(dropEvent);
+  function commit(slot,media){
+    if(media&&slot.isConnected)slot.dispatchEvent(new CustomEvent('dashi-picture-commit',{detail:media,bubbles:true}));
   }
+  function updateProgressiveImage(slot,media){
+    const slide=slot.closest('.slide'),api=window.__layoutEditor,id=slide.dataset.vmSlideId;
+    const before=structuredClone(api.getProps(slide)),next={...before,images:media?[media]:[]};
+    const restore=props=>api.restoreProps(id,props);
+    restore(next);
+    window.__dashiUndo?.push({label:'调整图片',undo:()=>restore(before),redo:()=>restore(next)});
+  }
+  document.addEventListener('click',event=>{
+    const clear=event.target.closest?.('[data-progressive-clear]');
+    if(clear)updateProgressiveImage(clear.closest(SLOT),null);
+  });
+  document.addEventListener('dashi-picture-commit',event=>{
+    const slot=event.target.closest?.(SLOT);
+    if(slot?.matches('[data-progressive-slot]')){updateProgressiveImage(slot,event.detail);return;}
+    if(!slot?.closest('.imported-theme-root')||slot.matches('[data-hw-media],[data-native-icon-media],[data-console-object-id]'))return;
+    const slide=slot.closest('.slide'),api=window.__layoutEditor,id=slide.dataset.vmSlideId,index=Number(slot.dataset.dashiImageIndex);
+    const before=structuredClone(api.getProps(slide)),next=structuredClone(before);
+    next.images=[...(before.images||[])];next.images[index]={...event.detail,alt:before.images?.[index]?.alt};
+    const restore=props=>{api.restoreProps(id,props);window.__syncPictureCrops(slide);};
+    restore(next);
+    window.__dashiUndo?.push({label:'调整图片',undo:()=>restore(before),redo:()=>restore(next)});
+  });
 
   async function cropIntoSlot(slot,file){
-    if(!file||!String(file.type||'').startsWith('image/')) return;
-    const blob=await openCropper(file,slotRatio(slot));
-    if(blob&&slot.isConnected) dispatchCroppedFile(slot,file,blob);
+    if(!file)return;
+    if(!/^image\/(?:png|jpeg|webp)$/i.test(file.type||''))throw new Error('请选择 PNG、JPEG 或 WebP 图片。');
+    if(file.size>15*1024*1024)throw new Error('图片不能超过 15 MB');
+    const src=await imageUrl(file);
+    if(!src)throw new Error('无法读取图片，请重新选择文件。');
+    commit(slot,await openCropper(src,slotRatio(slot)));
   }
-  window.__dashiMediaCrop={cropIntoSlot,slotRatio};
+  async function activate(slot){
+    const img=slot.querySelector('img');
+    if(img&&!slot.querySelector('video')){
+      let initial={};try{initial=JSON.parse(img.dataset.dashiCrop||'{}');}catch{}
+      const media=await openCropper(img.currentSrc||img.src,slotRatio(slot),initial,()=>window.__dashiImageSources?.open(slot));
+      if(media){media.src=img.getAttribute('src')||media.src;commit(slot,media);}return;
+    }
+    if(window.__dashiImageSources){window.__dashiImageSources.open(slot);return;}
+    const input=document.createElement('input');input.type='file';input.accept='image/*';
+    input.addEventListener('change',()=>cropIntoSlot(slot,input.files?.[0]).catch(notify),{once:true});input.click();
+  }
+  const notify=error=>window.__showHwError?window.__showHwError(error):alert(error.message);
+  window.__dashiMediaCrop={cropIntoSlot,slotRatio,activate:slot=>activate(slot).catch(notify),applyCrop};
 
   document.addEventListener('click',event=>{
     const slot=event.target.closest?.(SLOT);
-    if(!slot||!deckRoot.contains(slot)||event.target.closest('button')) return;
+    if(!slot||!deckRoot.contains(slot)||slot.closest('[data-console-object-id]')||event.target.closest('button,video')) return;
     event.preventDefault();
     event.stopImmediatePropagation();
-    if(window.__dashiImageSources){window.__dashiImageSources.open(slot);return;}
-    const input=document.createElement('input');
-    input.type='file';
-    input.accept='image/*';
-    input.style.display='none';
-    input.addEventListener('change',()=>{
-      cropIntoSlot(slot,input.files?.[0]).finally(()=>input.remove());
-    },{once:true});
-    document.body.appendChild(input);
-    input.click();
+    window.__dashiMediaCrop.activate(slot);
   },true);
+  document.addEventListener('keydown',event=>{if(!event.target.matches?.(SLOT)||!['Enter',' '].includes(event.key)||event.target.querySelector('video'))return;event.preventDefault();event.stopPropagation();event.target.click();},true);
 
   document.addEventListener('drop',event=>{
-    if(event[CROPPED_EVENT]) return;
     const slot=event.target.closest?.(SLOT);
     const file=event.dataTransfer?.files?.[0];
     if(!slot||!deckRoot.contains(slot)||!String(file?.type||'').startsWith('image/')) return;
     event.preventDefault();
     event.stopImmediatePropagation();
-    cropIntoSlot(slot,file);
+    cropIntoSlot(slot,file).catch(notify);
   },true);
 })();
 </script>

@@ -1,7 +1,10 @@
 // Presentation capabilities, not a slot-count lookup. Shared by initial
 // authoring, the rules planner and the Agent's whole-deck design brief.
 import {originalLayoutCapability} from '../../src/original-layout-profiles.mjs';
+import {CANVAS_ARCHETYPES} from './design-spec.mjs';
 const patterns={
+ canvas:{label:'声明式自由画布',use:'按指令安排主次及分区',reading:'按构图分区阅读',avoid:'分区超出安全边界或交叠'},
+ visualHero:{label:'视觉主导创意页',use:'概念、愿景或视觉隐喻',reading:'先判断，再结合视觉与支撑说明',avoid:'保证全部正文可见并可编辑'},
  pillars:{label:'能力支柱',use:'几个相互独立、共同支撑结论的维度',reading:'横向并列',avoid:'不要暗示先后或因果'},
  list:{label:'解释型清单',use:'需要逐项解释的任务、问题、方法',reading:'自上而下',avoid:'不要把必要解释压成标签'},
  risks:{label:'分类风险',use:'问题分类、约束、不同风险及其应对',reading:'分类扫描',avoid:'没有证据不标风险等级或评分'},
@@ -24,7 +27,9 @@ const patterns={
 const old={pillars:[55],list:[7,13,40,71],steps:[23,43,65,66],timeline:[14],comparison:[33,64],hierarchy:[8],metricsHero:[25,28,53,57,62],metrics:[6,30,50,56,58],chart:[10,11,17,18,19,20,21,22,24,27,29,31,32,34,35,37,38,41,42,44,45,47,48,49,51,52,54,60,61,63,69,70],media:[9,12,26,36,39],quote:[15,67]};
 export function layoutExpression(layout,plan={}){
  let key='specialized';
- if(/_hw_metrics$/.test(layout))key='metricsHero';
+ if(layout==='theme17_canvas_composed')key='canvas';
+ else if(layout==='theme17_visual_hero')key='visualHero';
+ else if(/_hw_metrics$/.test(layout))key='metricsHero';
  else if(/highlight_/.test(layout))key='metrics';
  else if(/_hw_transformation$/.test(layout))key='comparison';
  else if(/_hw_radial$/.test(layout))key='radial';
@@ -46,9 +51,26 @@ export function layoutExpression(layout,plan={}){
  return {key,...patterns[key],hw:/^theme17_(content|chart)_hw_/.test(layout),composition:key==='media'?layout.replace(/^theme17_content_hw_/,''):key,hasMedia:/media/.test(layout)||Number(plan.mediaCount)>0};
 }
 const positiveIntent=value=>String(value||'').replace(/(?:不要|不得|不能|不应|不把|不用|禁止|避免|而非|不是)[^。；;\n]*/g,'');
-export function explicitFocusBlockId(slide){const intent=positiveIntent(slide.visualIntent);return slide.blocks.find(b=>b.label&&(intent.includes(b.label+'为主')||intent.includes('重点突出'+b.label)||intent.includes('以'+b.label+'为核心')))?.blockId||null;}
+const directiveText=design=>[design?.composition,design?.visualElements,design?.rawDirectives].flat().filter(Boolean).join('\n');
+const combinedIntent=slide=>[directiveText(slide.designSpec),slide.visualIntent].filter(Boolean).join('\n');
+export function explicitFocusBlockId(slide){
+ const values=[slide.designSpec?.emphasis].flat().flatMap(value=>value&&typeof value==='object'?[value.blockId,value.label,value.metric,value.value]:[value]).filter(Boolean).map(String);
+ const focus=slide.blocks.find(b=>values.includes(b.blockId)||values.includes(b.label)||values.includes(String(b.data?.value??'')));
+ const intent=positiveIntent(combinedIntent(slide));
+ return focus?.blockId||slide.blocks.find(b=>b.label&&(intent.includes(b.label+'为主')||intent.includes('重点突出'+b.label)||intent.includes('以'+b.label+'为核心')))?.blockId||null;
+}
+export const layoutTrack=layout=>({theme17_canvas_composed:'canvas',theme17_visual_hero:'visual'}[layout]||'template');
+export function requestedDesignTrack(slide){
+ const design=slide.designSpec;
+ if(design?.preferredTrack)return design.preferredTrack;
+ const text=positiveIntent(directiveText(design));
+ if(design?.canvasZones||Object.values(CANVAS_ARCHETYPES).some(pattern=>pattern.test(text)))return 'canvas';
+ if(/视觉主导|视觉海报|视觉隐喻|概念海报|全出血|visual.first|visual metaphor|hero poster|full.bleed/i.test(text))return 'visual';
+ if(design?.paletteOverride==='dark')return 'canvas';
+ return '';
+}
 export function expressionIntent(slide){
- const raw=slide.visualIntent||'',s=positiveIntent(raw),wanted=[];
+ const raw=combinedIntent(slide),s=positiveIntent(raw),wanted=[];
  if(/对照|对比|双入口|双路|双路径|左右.*对应/.test(s))wanted.push('comparison');
  if(/主指标|主辅指标/.test(s))wanted.push('metricsHero');
  if(/三支柱|能力支柱|支撑维度/.test(s))wanted.push('pillars');
@@ -59,6 +81,7 @@ export function expressionIntent(slide){
  if(/时间线|时间轴|里程碑/.test(s))wanted.push('timeline');
  if(/步骤|步路线|阶段.*流程|研究流程|流程关系|箭头链|闭环/.test(s))wanted.push('steps');
  if(/层级|支撑关系|网络结构/.test(s))wanted.push('hierarchy','radial');
+ if(/中心.{0,16}(?:四周|发散|辐射)|hub.spoke|radial/i.test(s))wanted.push('radial');
  if(/图文|大截图|大图|截图.*主导|图.*为主/.test(s))wanted.push('media');
  if(/解释型|解释Bento|分段解释|四模块/.test(s))wanted.push('bento');
  const noSequence=/(?:不要|不得|不能|不把)[^。；;\n]*(?:先后|流程|连成|顺序)/.test(raw);
@@ -72,7 +95,7 @@ export function visualPriority(features,{icons=0,authorizedMedia=false,preferenc
  if(features.icons&&preferences.icons||features.charts&&preferences.charts||features.highlight&&preferences.highlight)return 1;
  return 2;
 }
-export const compareVisualCandidates=(a,b)=>(a.visual?.priorityTier??2)-(b.visual?.priorityTier??2)||(b.score||0)-(a.score||0);
+export const compareVisualCandidates=(a,b)=>Number(!!b.visual?.honorsDesign)-Number(!!a.visual?.honorsDesign)||(a.visual?.priorityTier??2)-(b.visual?.priorityTier??2)||(b.score||0)-(a.score||0);
 export function scoreVisualCandidate(slide,candidate,document={}){
  const expression=layoutExpression(candidate.layout,candidate.plan),intent=expressionIntent(slide),rank=intent.wanted.indexOf(expression.key),reasons=[];
  const preferences={...DEFAULT_VISUAL_PREFERENCES,...document.brief?.visualPreferences},activeMedia=Number(candidate.plan?.mediaCount??candidate.props?.imageCount??0)>0,allowPlaceholder=preferences.media&&document.brief?.imagePolicy==='placeholders';
@@ -97,9 +120,21 @@ export function scoreVisualCandidate(slide,candidate,document={}){
  if(expression.key==='asymmetric'&&!focusBlockId&&!/核心论点|重点聚焦|主次|为主|为辅/.test(positiveIntent(slide.visualIntent)))quality-=28;
  const hwBonus=expression.hw?16:0;
  const priorityTier=visualPriority(features,{icons:iconCount,authorizedMedia,preferences}),preferenceBonus=0;
+ const track=layoutTrack(candidate.layout),requested=requestedDesignTrack(slide);
+ const designIntent=expressionIntent({...slide,visualIntent:''});
+ const palette=slide.designSpec?.paletteOverride;
+ const paletteMatches=!palette||(candidate.props?.palette||'light')===palette;
+ const specializedTrack=track!=='template';
+ const designMatch=requested?track===requested:designIntent.wanted.includes(expression.key)||!!(palette&&paletteMatches)||!!(focusBlockId&&['asymmetric','metricsHero'].includes(expression.key));
+ const trackAllowed=document.designSpec?.allowTracks?.includes(track)??true;
+ const honorsDesign=!!slide.designSpec&&trackAllowed&&designMatch&&paletteMatches&&(specializedTrack||!designIntent.wanted.length||designIntent.wanted.includes(expression.key));
+ if(honorsDesign){quality+=110;reasons.push('遵循用户设计指令：'+(slide.designSpec.composition||requested||palette||expression.label));}
+ if(document.designSpec?.density==='minimal'&&['quote','asymmetric','metricsHero','visualHero'].includes(expression.key))quality+=12;
+ if(document.designSpec?.density==='detailed'&&['list','briefing','bento','canvas'].includes(expression.key))quality+=12;
+ if(document.designSpec?.paletteMode==='dark-impact'&&candidate.props?.palette==='dark')quality+=12;
  reasons.push(priorityTier===0?'第一档：图文并茂＝至少 3 个可见业务 ICON':priorityTier===1?'第二档：其他 ICON＝真实数据图表＝Highlight':'普通解释版式');
  if(features.media&&preferences.media)reasons.push('优先图文结合');if(features.icons&&preferences.icons)reasons.push('使用业务 ICON');if(features.highlight&&preferences.highlight)reasons.push('支持突出关键内容');if(features.charts&&preferences.charts)reasons.push('用真实数据图表表达');
- return {...candidate,visual:{...expression,quality,hwBonus,preferenceBonus,priorityTier,iconCount,authorizedMedia,features,reasons,estimated:true,...(focusBlockId?{focusBlockId}:{})},score:quality+hwBonus+Math.min(12,(candidate.score||0)*.06)};
+ return {...candidate,visual:{...expression,quality,hwBonus,preferenceBonus,priorityTier,track,trackAllowed,honorsDesign,iconCount,authorizedMedia,features,reasons,estimated:true,...(focusBlockId?{focusBlockId}:{})},score:quality+hwBonus+Math.min(12,(candidate.score||0)*.06)};
 }
 export function capabilityCatalog(pages){return {version:1,purpose:'先理解表达能力再组织内容；不是先锁槽数再填文字',expressions:patterns,layouts:pages.map(p=>({layout:p.key,label:p.label,selectable:!p.selectionHidden,expression:layoutExpression(p.key),roles:p.roles||[],needsContract:'constraints --layout '+p.key,...(/^theme17_page/.test(p.key)?{contentAdapter:originalLayoutCapability(p)}:{})})),rules:['保留事实、数字、来源和必要解释','关系改变、实质改写或拆合页须审阅确认','优先合适的HW方案，不设HW页数配额','相邻正文不同版式，并比较视觉家族节奏','不补造图表数据、截图或因果关系']};}
 export function interpretationProposals(document){

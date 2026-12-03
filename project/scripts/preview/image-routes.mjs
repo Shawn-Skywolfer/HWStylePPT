@@ -3,7 +3,7 @@ import path from 'node:path';
 import {randomUUID,createHash} from 'node:crypto';
 import {readModel} from './layout-artifacts.mjs';
 import {inspectLayout} from '../skill-workflow-utils.mjs';
-import {publicImageConfig,saveImageConfig,imageProviderConfig,generateImage,downloadImage,imageError,browserImageURL} from './image-provider.mjs';
+import {publicImageConfig,saveImageConfig,saveHostImageModel,imageProviderConfig,generateImage,downloadImage,imageError,browserImageURL} from './image-provider.mjs';
 const instances=new Set();
 export const activeImageCount=()=>[...instances].reduce((n,v)=>n+v(),0);
 export function imageOwner(root){const owner=path.resolve(root,'../../..');return path.basename(path.dirname(path.dirname(root)))==='generations'&&fs.existsSync(path.join(owner,'content-plan.json'))?owner:root;}
@@ -22,6 +22,7 @@ export function createImageRoutes({serveRoot,allowed,generator=generateImage,dow
    if(req.method==='POST'&&url.pathname==='/api/image-browser-url-check'){const {url:remoteURL}=await read(req);json(res,200,await browserImageURL(remoteURL,{signal:AbortSignal.timeout(10000)}));}
    else if(req.method==='GET'&&url.pathname==='/api/image-config')json(res,200,publicImageConfig(owner,configOptions));
    else if(req.method==='POST'&&url.pathname==='/api/image-config')json(res,200,saveImageConfig(owner,await read(req),configOptions));
+   else if(req.method==='POST'&&url.pathname==='/api/image-host-model'){const {id}=await read(req);json(res,200,saveHostImageModel(owner,id,configOptions));}
    else if(req.method==='GET'&&url.pathname==='/api/image-jobs')json(res,200,{jobs:[...jobs.values()].map(publicJob),active,concurrency:2});
    else if(req.method==='GET'&&url.pathname==='/api/image-result'){const j=jobs.get(url.searchParams.get('id'));if(!j||j.status!=='ready')throw imageError('IMAGE_RESULT_MISSING','图片尚未就绪或会话已结束，请重新生成或导入');json(res,200,j.result);}
    else if(req.method==='POST'&&url.pathname==='/api/image-cancel'){const {id}=await read(req),j=jobs.get(id);if(!j)throw imageError('IMAGE_JOB_MISSING','图片任务不存在');if(['queued','running'].includes(j.status)){j.status='cancelled';j.stage='cancelled';j.message='已取消本地等待，不会替换页面；已提交的模型请求可能仍计费';j.controller?.abort(imageError('IMAGE_CANCELLED',j.message));}json(res,200,publicJob(j));}
@@ -32,6 +33,7 @@ export function createImageRoutes({serveRoot,allowed,generator=generateImage,dow
     const cached=kind==='url'?[...jobs.values()].filter(j=>j.slideId===input.slideId&&j.index===input.index&&j.kind==='url'&&j.status==='ready'&&j.requestKey===requestKey).at(-1):null;if(cached){json(res,200,{...publicJob(cached),reused:true});return true;}
     if([...jobs.values()].filter(j=>['queued','running'].includes(j.status)).length>=10)throw imageError('IMAGE_QUEUE_FULL','图片任务队列已满，请先处理已有任务');
     const config=kind==='generate'?imageProviderConfig(owner,configOptions):null;
+    if(kind==='generate'&&input.expectedSource&&(input.expectedSource!==config.source||(config.source==='host'&&input.expectedHostModelId!==config.activeHostModelId)))throw imageError('IMAGE_HOST_MODEL_CHANGED','当前图片模型已变更。请重新选择后再生成，未发起调用。');
     if(kind==='generate'&&(!config.enabled||!config.available||input.consent!==true))throw imageError('IMAGE_PROVIDER_NOT_READY','请先启用可用的图片模型，并确认本次数据传输和计费');
     const j={id:'image-'+randomUUID(),slideId:input.slideId,index:input.index,kind,requestKey,status:'queued',stage:'queued',createdAt:Date.now(),updatedAt:Date.now(),input,config,model:config?.model};jobs.set(j.id,j);pump();json(res,202,publicJob(j));
    }else json(res,404,{error:'图片操作不存在'});

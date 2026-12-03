@@ -22,8 +22,10 @@ test('geometric rejection identifies exact block and dimensions, not a generic g
  assert.throws(()=>validateAdaptation(d,bad,target),e=>e.code==='ADAPTATION_REVIEW_REQUIRED'&&e.details.rejections.length===4&&e.message.includes('px'));
 });
 test('content can regroup into a measured target without dropping source or any original paragraph',()=>{
- const d=fixture(),original=structuredClone(d),s=d.slides[0],blocks=[[0,2],[1,3]].map((indices,i)=>({blockId:'pair'+i,label:i?'进阶共创':'日常应用',text:indices.map(n=>s.blocks[n].text).join('\n'),evidence:'同一业务来源'}));
- const target=adaptationTargets(s,d).find(t=>t.id==='theme17_content_icon_media'),out=validateAdaptation(d,proposal(d,blocks),target);
+ const d=fixture(),original=structuredClone(d),s=d.slides[0],blocks=[[0,2],[1,3]].map((indices,i)=>({blockId:'pair'+i,label:i?'进阶共创':'日常应用',text:indices.map(n=>s.blocks[n].text).join(''),evidence:''}));
+ const target=adaptationTargets(s,d).find(t=>t.id==='theme17_content_icon_media'),regroup=proposal(d,blocks);
+ regroup.operations[0].slide.evidence=s.evidence+'；同一业务来源';
+ const out=validateAdaptation(d,regroup,target);
  assert.equal(out.candidate.layout,target.id);assert.equal(out.candidate.blocks.length,2);assert.deepEqual(d,original);assert.ok(out.review.checks.allOriginalBlocksMapped);
- const bad=proposal(d,blocks);for(const b of bad.operations[0].slide.blocks)b.evidence='';assert.throws(()=>validateAdaptation(d,bad,target),/遗漏完整原始来源/);
+ assert.throws(()=>validateAdaptation(d,proposal(d,blocks),target),/遗漏完整原始来源/);
 });

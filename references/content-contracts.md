@@ -1,10 +1,10 @@
 # 内容与版式契约
 
-两种模式都在分析材料、编写初稿之前读取本文件。先在 Agent 对话确认需求，再查询适合该内容角色的候选，读取候选的真实约束；不要先写任意数量、任意长度的内容再硬塞模板。
+精细、标准直出与分镜模式均在编写初稿前读取本文件。在 Agent 对话确认需求后，按内容角色查询候选及其约束，再确定页数与分块。
 
 默认按商务咨询、大企业内部汇报/提案策划：标题提炼判断，正文保留解释机制、证据/案例、业务含义与必要边界。提炼是理清结构、去掉重复，不是把完整论证压成孤立关键词或口号。优先选择能承载这些内容的版式；确需精炼/拆页时给出候选并确认，不以留白为由过度删减。用户明确要求极简演讲等其他方式时再调整表达密度。
 
-精细与直出模式的整套生成均要求物理相邻的两页正文使用不同的已登记 layout ID；封面、章节、封底豁免。同一固定 layout 全篇最多使用两次；`theme17_content_*` 与 `theme17_chart_*` 可复用。颜色、字号、槽数和别名不算不同版式。内容、来源、数据和容量优先保持正确；找不到合法不同版式时返回明确的排版组合问题，不静默降低内容完整性。
+所有模式的相邻正文页使用不同的已登记 layout ID。封面、章节、封底豁免。同一固定 layout 全篇最多使用两次。已登记的 `theme17_content_*`、`theme17_chart_*`、`theme17_canvas_composed` 和 `theme17_visual_hero` 可非相邻复用。所有轨道保留完整的内容、来源与结构化数据。
 
 ## 查询每个版式
 
@@ -49,3 +49,16 @@ AI换版及失败恢复共用单层选项界面：用户选择“按新版式整
 候选生成后以当前保存页核对编辑冲突。缓存 ID、renderSlot 和空样式默认值不参与编辑指纹；文字、数据、图片显示/素材和非空样式变化必须参与。冲突提供“保留当前页”与“替换改动并应用”，替换须明确确认，使用现有已校验候选，不重新调用模型。确认替换前重新核对状态，保存最新页作撤销快照；等待中再次编辑不得静默覆盖。应用阶段显示进度并防止重复提交，失败保留原页和候选，允许重新审阅，不强迫回脑图或重生候选。
 
 `PROJECT_STORAGE_FAILED` 是保存问题；`RENDER_BROWSER_CRASH / RENDER_BROWSER_UNAVAILABLE` 是浏览器校验中断；`WORKBENCH_CONNECTION_LOST` 是服务连接中断。不要据此删正文、强制换模式或重复调用模型。暂停/取消先中止当前执行，再保存状态；文件占用时明确显示尚未持久保存。继续从安全阶段重新运行，不声称断点续传。
+## 设计指令伴随层
+
+`document.designSpec` 包含 `tone`、`density`（`minimal`、`balanced`、`detailed`）、`paletteMode`（默认 `strict-huawei`，可选 `accent-allowed`、`dark-impact`）、`allowTracks`（默认开放 `template`、`canvas`、`visual`）、`autoImageGeneration`（默认关闭）及原文 `rawDirectives`。只有用户明确授权后才写入 `autoImageGeneration: true`。
+
+`slide.designSpec` 支持 `preferredTrack`、`composition`、`visualElements`、`iconHints`、`emphasis`、`paletteOverride`（`light`、`dark`、`accent`）、`canvasZones` 和原文 `rawDirectives`。分镜模式使用 `brief.workflowMode: "storyboard"`，页面展示文案沿用正文结构，设计指令随脑图节点元数据传递。
+
+所有正文轨道沿用 Theme17 的纯白画布、华为红（`#c7000b`）、高级灰和统一标题及页脚。自由画布的 `dark-impact`、`dark` 和历史构图键 `dark-immersive-split` 使用局部炭黑（`#181818`）强调重点区，搭配高级灰支持区。视觉主导页保留浅色正文面板。
+
+- `template` 适合标准商务解读、图表与业务图标，使用现有 HW / Theme17 版式。
+- `canvas` 使用 `theme17_canvas_composed`。内置构图包括左图右步骤底部指标、中心辐射、局部炭黑对比、非对称重点指标和分区网格。自定义 `canvasZones` 为矩形数组，或包含该数组的 `zones` 对象。每个内容区写 `{blockId,x,y,w,h}`，可另设一个 `{role:"visual",x,y,w,h}`。坐标以 1280×720 为基准，正文范围为 x=64–1216、y=160–620，分区至少宽 150、高 64，互不重叠。空间不足时报告备用轨道或容量问题。
+- `visual` 使用 `theme17_visual_hero`。默认右侧半幅，可用“全幅”或“全出血”指定横贯正文区的画面。全幅画面使用白色渐变保障左侧文字层对比度。可替换照片或浅灰红线几何图位于文字层下方，标题、来源和右下角品牌标记位于白色区域。页面正文与来源保持可编辑。
+
+新轨道可承载文字与单值指标。结构化图表和表格匹配现有专用版式。逐页轨道仍受全套 `allowTracks`、相邻规则、可见内容和关系检查约束。分镜指定的轨道无法安全呈现时，生成记录标明回退轨道。

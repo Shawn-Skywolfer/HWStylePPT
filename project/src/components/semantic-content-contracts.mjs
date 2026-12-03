@@ -25,3 +25,21 @@ export const HUAWEI_ICON_PAGES=Object.entries({pillars:['能力支柱',2,3],list
 }));
 SEMANTIC_THEME_PAGES.push(...HUAWEI_ICON_PAGES);
 SEMANTIC_THEME_PAGES.push(...HW_THEME_PAGES);
+export const PROGRESSIVE_BODY = {x:64,y:160,w:1152,h:460};
+export const PROGRESSIVE_HEADER = [
+  {id:'meta:title',x:64,y:40,w:1020,h:54},
+  {id:'meta:conclusion',x:64,y:94,w:1060,h:66},
+  {id:'meta:evidence',x:64,y:644,w:880,h:52},
+];
+export const PROGRESSIVE_THEME_PAGES = [
+  ['canvas', 'theme17_canvas_composed', 'HUAWEI-CANVAS-COMPOSED', '声明式自由画布', 'Declarative Composed Canvas'],
+  ['visual', 'theme17_visual_hero', 'HUAWEI-VISUAL-HERO', '视觉主导创意页', 'Visual-First Hero Canvas'],
+].map(([track,key,layout,label,labelEn],index)=>({
+  key,layout,label,labelEn,track,themeKey:'theme17',pageNumber:200+index,slot:key+'-page',mode:track,
+  nativeContent:true,reusable:true,visualPropKeys:['layout','palette','archetype','visualPlacement','motif'],
+  arrayCapacities:{cards:12,images:1},
+  controls:[{key:'imageCount',publicKey:'imageCount',label:'图片数量',type:'range',min:0,max:1,step:1,default:0,mediaSlots:[{field:'images',countKey:'imageCount',maxCount:1,writeMode:'initialProps',canPresetMedia:true}]}],
+  defaultProps:{title:'观点标题',lead:'核心结论',closing:'来源',cards:[{label:'内容块标题',text:'正文',evidence:'证据来源',metric:false,value:0,unit:'',delta:'',detail:'',hasBaseline:false,baseline:0}],layout:{mode:track,nodes:[],edges:[],radial:[],visual:{x:0,y:0,w:0,h:0}},palette:'light',archetype:'',visualPlacement:'',motif:'',images:[],imageCount:0},
+  copyBudgets:{title:{maxChars:42,density:'title'},lead:{maxChars:80,density:'paragraph'},closing:{maxChars:140,density:'paragraph'},'cards[].label':{maxChars:36,density:'title'},'cards[].text':{maxChars:1200,density:'paragraph'},'cards[].evidence':{maxChars:240,density:'paragraph'}},
+}));
+SEMANTIC_THEME_PAGES.push(...PROGRESSIVE_THEME_PAGES);

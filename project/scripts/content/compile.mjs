@@ -6,6 +6,8 @@ import {planContentSlide} from './visual-plan.mjs';
 import {matchDeck} from './catalog-match.mjs';
 import {assertContentReady} from './content-requirements.mjs';
 import {FIXED_LAYOUT_MAX_USES} from './layout-policy.mjs';
+import {designImagePrompt} from './design-media.mjs';
+import {layoutTrack,requestedDesignTrack} from './visual-strategy.mjs';
 
 const layoutName = n => `theme17_page${String(n).padStart(3, '0')}`;
 function empty(value) {
@@ -37,6 +39,7 @@ function splitText(value, budget = 36) {
 }
 export function compileContent(document, { projectId = '', confirmedId = '', legacyGoal = null,choices={},excluded={} } = {}) {
   const content = normalizeDocument(document), usage = new Map(), mappings = [], warnings = [];
+  const mediaPrompts = {};
   assertContentReady(content);
   const deckMatch=matchDeck(content,{choices,excluded});
   if (legacyGoal?.text && Object.keys(legacyGoal.text).length) throw new WorkbenchError('旧 goal 含有顶层 text 槽位覆盖，尚不能安全反推到内容块。原稿已完整保留，请由 Agent 将其迁移为中性内容稿，避免覆盖确认后的文字。', 422, 'LEGACY_TEXT_MAPPING_REQUIRED');
@@ -85,12 +88,17 @@ export function compileContent(document, { projectId = '', confirmedId = '', leg
     } else {
       const planned=deckMatch.matched.get(slide.slideId)||planContentSlide(slide);
       layout=planned.layout;props=planned.props;blockMappings=planned.blocks;visualPlan=planned.plan;titlePaths=planned.titlePaths;
+      const imagePrompt=designImagePrompt(slide,content.designSpec);
+      if(imagePrompt){visualPlan.imagePrompt=imagePrompt;mediaPrompts[slide.slideId]=imagePrompt;}
+      const requested=requestedDesignTrack(slide);
+      if(requested&&layoutTrack(layout)!==requested)warnings.push({slideId:slide.slideId,code:'DESIGN_TRACK_FALLBACK',message:`第 ${slide.order} 页已换用 ${layoutTrack(layout)} 轨道以满足可用轨道、容量与相邻版式规则。`});
     }
     usage.set(layout, (usage.get(layout) || 0) + 1);
     mappings.push({ slideId: slide.slideId, goalSlideId: slide.slideId, layout,visualPlan,planningBoard:slide.board, titlePaths: titlePaths || (isCover ? ['props.titleL1', 'props.titleL2'] : ['props.title']), blocks: blockMappings });
     return { id: slide.slideId, key: slide.slideId, layout, props };
   });
   const goal = { ...(legacyGoal ? clone(legacyGoal) : {}), title: content.title, goal: content.goal || content.title, audience: content.audience, themePack: 'theme17', pageCount: slides.length,
+    ...(Object.keys(mediaPrompts).length?{preview:{...legacyGoal?.preview,mediaPrompts}}:{}),
     randomSeed: `${projectId}:${confirmedId}`, contentPlan: { projectId, confirmedId, hash: digest(content), mappingVersion: 3,mediaPlaceholders:content.brief?.imagePolicy==='placeholders' }, slides };
   const errors = validateGoalSpec(goal);
   if (errors.length) throw new WorkbenchError(`确认稿未通过现有模板校验，未生成 PPT：\n${errors.join('\n')}`, 422, 'GOAL_VALIDATION');

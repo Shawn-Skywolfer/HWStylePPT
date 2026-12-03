@@ -57,7 +57,8 @@ export function renderDeck(deck, { outFile, includeThemeSwitcher = deck.preview?
   const htmlLang = language === 'en' ? 'en' : 'zh-CN';
   html = html.replace('<html lang="zh-CN">', `<html lang="${htmlLang}" data-theme-pack="${themePackName}">`);
   html = html.replace('<title>[必填] 替换为 PPT 标题 · Deck Title</title>', `<title>${escapeHtml(viewModel.model.title)}</title>`);
-  html = injectPreviewOptions(html, viewModel.options, { includeThemeSwitcher, language, viewModel });
+  const options = {...viewModel.options,...(deck.preview?.mediaPrompts?{mediaPrompts:deck.preview.mediaPrompts}:{})};
+  html = injectPreviewOptions(html, options, { includeThemeSwitcher, language, viewModel });
   html = injectDeckViewModel(html, serializeDeckViewModel(viewModel));
   // Inline the dependency-free chart renderer so file:// remains fully offline.
   html=html.replace('</body>',`<script>${['content-note-layout.mjs','huawei-analysis-layout.mjs','huawei-chart-signed.mjs','huawei-chart-mixed.mjs','huawei-chart-view.mjs','huawei-chart-headroom.mjs','huawei-icon-library.mjs','huawei-icons.mjs','huawei-icon-layout.mjs'].map(file=>fs.readFileSync(path.join(ROOT,'assets',file),'utf8').replace(/^import .*;\r?\n/gm,'').replace(/^export /gm,'')).join('\n')}</script></body>`);

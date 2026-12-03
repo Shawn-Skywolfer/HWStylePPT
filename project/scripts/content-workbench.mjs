@@ -15,7 +15,7 @@ import { openDefaultBrowser,inheritedProxyEnvironment } from './start-preview-se
 import {briefReady} from './content/brief.mjs';
 import {documentToMarkdown,markdownToTree,treeToDocument} from './content/mindmap-model.mjs';
 import {captureHostBinding} from './content/host-binding.mjs';
-import {requireWorkflowMode,workflowMode,MODE_QUESTION} from './content/workflow-mode.mjs';
+import {requireEntryMode,workflowMode,diagnoseInputMode,MODE_CHOICES,MODE_QUESTION} from './content/workflow-mode.mjs';
 import {prepareContentDraft,createCapacityPlannedProject,assertCapacityReady} from './content/capacity-plan.mjs';
 import {layoutContentContract,layoutContractIndex} from './content/layout-requirements.mjs';
 import {capabilityCatalog,interpretationProposals} from './content/visual-strategy.mjs';
@@ -34,23 +34,30 @@ try {
   }else if(command==='constraints'){
     const result=args.layout?layoutContentContract(args.layout):{version:1,layouts:layoutContractIndex()};if(!result)throw new WorkbenchError('未知版式 ID。',404,'LAYOUT_NOT_FOUND');print(result);
   }else if(command==='route'){
-    const mode=workflowMode(args.mode);print(mode?{mode,next:mode==='fine'?'Agent 访谈 → 内容策划 → 脑图审稿 → PPT 预览':'Agent 访谈 → 拆解提炼与视觉编排 → 直接 PPT 预览',openMindmap:mode==='fine'}:{question:MODE_QUESTION,required:true,choices:[{id:'fine',label:'是，精细模式（脑图）'},{id:'direct',label:'否，直出模式'}]});
+    const mode=workflowMode(args.mode);
+    const diagnostic=args.source||args.input!==undefined?diagnoseInputMode(args.source?fs.readFileSync(path.resolve(args.source),'utf8'):args.input):null;
+    const next={fine:'Agent 访谈 → 内容策划 → 脑图审稿 → PPT 预览',direct:'Agent 访谈 → 拆解提炼与视觉编排 → 直接 PPT 预览',storyboard:'确认正文和设计指令 → 按分镜生成 PPT 预览，可先审核正文'};
+    print(mode?{mode,next:next[mode],openMindmap:mode==='fine'}:{question:diagnostic?.question||MODE_QUESTION,required:true,choices:MODE_CHOICES,...(diagnostic||{})});
   }else if(command==='fit-plan'){
     if(!args.plan)throw new WorkbenchError('容量匹配需要 --plan <内容草稿.json>。');
     const fitted=prepareContentDraft(readJson(args.plan));if(args.out)atomicJson(path.resolve(args.out),fitted.document);print(fitted.report);
   }else if(command==='direct'){
     if(!args.plan)throw new WorkbenchError('直出模式需要 --plan <Agent 已完成拆解提炼的逐页内容.json>。');
-    const doc=readJson(args.plan);if(args.brief)doc.brief=readJson(args.brief);if(doc.brief?.workflowMode==='fine')throw new WorkbenchError('草稿已记录精细模式，不能用 --mode direct 静默覆盖并跳过脑图。请先修复精细模式；只有用户明确同意切换后才更新需求记录。',409,'WORKFLOW_MODE_MISMATCH');requireBrief(doc);const mode=requireWorkflowMode(args.mode||doc.brief?.workflowMode);if(mode!=='direct')throw new WorkbenchError('精细模式请使用 create/start 进入脑图，不能通过 direct 绕过审稿。',409,'WORKFLOW_MODE_MISMATCH');doc.brief={...doc.brief,workflowMode:'direct'};
+    const doc=readJson(args.plan);
+    if(workflowMode(doc.brief?.workflowMode)==='fine')requireEntryMode('direct',args.mode,'fine');
+    if(args.brief)doc.brief=readJson(args.brief);
+    const mode=requireEntryMode('direct',args.mode,doc.brief?.workflowMode);
+    requireBrief(doc);doc.brief={...doc.brief,workflowMode:mode};
     const source=args.source?{fileName:path.basename(args.source),text:fs.readFileSync(path.resolve(args.source),'utf8')}:{input:String(args.input||'')};createCapacityPlannedProject(store,doc,source);
     const host=captureHostBinding(projectDir,{explicit:args.host||'',descriptor:args['host-file']?readJson(args['host-file']):null,command:args['host-command'],cwd:process.env.INIT_CWD||process.cwd(),skillFile:import.meta.filename});if(host?.kind==='opencode')process.env.DASHI_PPT_AGENT='opencode';
-    assertCapacityReady(store.read().current);store.action(store.read().revision,'confirm');const confirmed=store.mutate(null,p=>{p.confirmed.reviewMode='direct';p.confirmed.confirmationSource='user-selected-agent-authored-direct-mode';}),prepared=prepareGeneration(store,confirmed.revision,{planner:args.planner||'rules'});
-    const result=await executeGeneration(store,prepared.job.id,{preview:args['no-preview']!==true,onProgress:progress=>{console.log(`${progress.percent}% ${progress.detail}`);store.mutate(null,p=>{p.generations.find(g=>g.id===prepared.job.id).progress=progress;});}}),job=result.generations.find(g=>g.id===prepared.job.id);print({mode:'direct',status:job.status,previewUrl:job.previewUrl,projectDir,html:job.html});console.log(job.previewUrl?'DASHI_PPT_DIRECT_READY=1':'DASHI_PPT_DIRECT_RENDERED=1');
+    assertCapacityReady(store.read().current);store.action(store.read().revision,'confirm');const confirmed=store.mutate(null,p=>{p.confirmed.reviewMode=mode;p.confirmed.confirmationSource=`user-selected-agent-authored-${mode}-mode`;}),prepared=prepareGeneration(store,confirmed.revision,{planner:args.planner||'rules'});
+    const result=await executeGeneration(store,prepared.job.id,{preview:args['no-preview']!==true,onProgress:progress=>{console.log(`${progress.percent}% ${progress.detail}`);store.mutate(null,p=>{p.generations.find(g=>g.id===prepared.job.id).progress=progress;});}}),job=result.generations.find(g=>g.id===prepared.job.id);print({mode,status:job.status,previewUrl:job.previewUrl,projectDir,html:job.html});console.log(job.previewUrl?'DASHI_PPT_DIRECT_READY=1':'DASHI_PPT_DIRECT_RENDERED=1');
   }else if (command === 'create' || command === 'import-goal') {
     if (!args.plan && !args.goal) throw new WorkbenchError('创建需要 --plan <逐页内容.json>，旧项目导入需要 --goal <goal.json>。');
     let source = { input: String(args.input || '') };
     if (args.source) source = { ...source, fileName: path.basename(args.source), text: fs.readFileSync(path.resolve(args.source), 'utf8') };
-    if (args.goal) { const goal=readJson(args.goal),migrated = migrateGoal(goal);if(args.brief)migrated.document.brief=readJson(args.brief);else if(goal.brief)migrated.document.brief=goal.brief;requireBrief(migrated.document);const mode=requireWorkflowMode(args.mode||migrated.document.brief?.workflowMode);if(mode!=='fine')throw new WorkbenchError('直出模式请使用 direct 或 render_goal_deck --fast，不打开脑图。',409,'WORKFLOW_MODE_MISMATCH');migrated.document.brief.workflowMode=mode;migrated.migration.sourceDir = path.dirname(path.resolve(args.goal)); print(store.create(migrated.document, source, { migration: migrated.migration })); }
-    else {const doc=readJson(args.plan);if(args.brief)doc.brief=readJson(args.brief);requireBrief(doc);const mode=requireWorkflowMode(args.mode||doc.brief?.workflowMode);if(mode!=='fine')throw new WorkbenchError('请选择 direct 入口，直出模式不会启动脑图。',409,'WORKFLOW_MODE_MISMATCH');doc.brief.workflowMode=mode;print(createCapacityPlannedProject(store,doc,source));}
+    if (args.goal) { const goal=readJson(args.goal),migrated = migrateGoal(goal);if(args.brief)migrated.document.brief=readJson(args.brief);else if(goal.brief)migrated.document.brief=goal.brief;requireBrief(migrated.document);migrated.document.brief.workflowMode=requireEntryMode('create',args.mode,migrated.document.brief?.workflowMode);migrated.migration.sourceDir = path.dirname(path.resolve(args.goal)); print(store.create(migrated.document, source, { migration: migrated.migration })); }
+    else {const doc=readJson(args.plan);if(args.brief)doc.brief=readJson(args.brief);requireBrief(doc);doc.brief.workflowMode=requireEntryMode('create',args.mode,doc.brief?.workflowMode);print(createCapacityPlannedProject(store,doc,source));}
     captureHostBinding(projectDir,{explicit:args.host||'',descriptor:args['host-file']?readJson(args['host-file']):null,command:args['host-command'],cwd:process.env.INIT_CWD||process.cwd(),skillFile:import.meta.filename});
   } else if (command === 'get') print(store.read());
   else if (command === 'status') print(statusOf(store.read()));

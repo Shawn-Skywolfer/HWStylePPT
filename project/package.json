@@ -1,6 +1,6 @@
 {
   "name": "dashiai-ppt-huawei-lite-runtime",
-  "version": "0.19.4-layout-reuse-text-width",
+  "version": "0.20.0",
   "private": true,
   "type": "module",
   "engines": {

@@ -8,6 +8,7 @@ const legacyNames=[
 ];
 export const LAYOUT_NAMES_EN=Object.freeze({...Object.fromEntries(legacyNames.map((label,i)=>['theme17_page'+String(i+1).padStart(3,'0'),label])),
  theme17_back_cover:'Huawei Back Cover',
+ theme17_canvas_composed:'Declarative Composed Canvas',theme17_visual_hero:'Visual-First Hero Canvas',
  theme17_content_columns:'Parallel Viewpoint Cards',theme17_content_flow:'Process and Causal Chain',theme17_content_comparison:'Comparative Analysis',theme17_content_hierarchy:'Hierarchical Support',theme17_content_free:'Freeform Relationships',theme17_content_editorial:'Consulting Outline · Frameless',theme17_content_briefing:'Two-Column Briefing · Frameless',theme17_content_spotlight:'Spotlight · Primary and Supporting Points',theme17_content_bento:'Flexible Bento · Dense Viewpoints',
  theme17_chart_bar:'Data · Bar Comparison',theme17_chart_column:'Data · Column Trend',theme17_chart_donut:'Data · Composition',theme17_chart_waterfall:'Data · Contribution Waterfall',
  theme17_content_icon_pillars:'Capability Pillars',theme17_content_icon_list:'Icon-Based Key Points',theme17_content_icon_risks:'Risk Categories',theme17_content_icon_steps:'Icon-Based Process Steps',theme17_content_icon_roadmap:'Phased Roadmap',theme17_content_icon_media:'Image and Icon Highlights',

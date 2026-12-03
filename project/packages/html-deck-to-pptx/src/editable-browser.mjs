@@ -21,6 +21,7 @@ import {
   buildEditablePptx,
   emitProgress,
   walkCapturedNodes,
+  isBlankBackgroundPixels,
 } from './editable-core.mjs';
 
 const waitFrame = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
@@ -152,6 +153,14 @@ async function resolveScreenshotsInBrowser(root, warnings, htmlToImage) {
       const dataUrl = node.screenshotRect
         ? await captureViewportRect(node.screenshotRect, htmlToImage)
         : await captureElementSnapshot(el, htmlToImage);
+      if(dataUrl&&['material-background','unicorn-background','effect-background'].includes(node.imageKind)){
+        try{
+          const image=await loadImage(dataUrl),canvas=document.createElement('canvas');
+          canvas.width=image.width;canvas.height=image.height;
+          const ctx=canvas.getContext('2d');ctx.drawImage(image,0,0);
+          if(isBlankBackgroundPixels(ctx.getImageData(0,0,canvas.width,canvas.height).data))continue;
+        }catch{}
+      }
       if (dataUrl) node.imageData = dataUrl;
       else warnings.push({ slide: node.slideIndex, type: 'element-screenshot-failed', tag: node.tag, kind: node.imageKind });
     } catch (error) {

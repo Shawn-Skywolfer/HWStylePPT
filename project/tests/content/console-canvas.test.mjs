@@ -1,8 +1,21 @@
 import test from 'node:test';import assert from 'node:assert/strict';
-import {CANVAS_TYPES,createCanvasObject,validateCanvasObjects,duplicateCanvasObject} from '../../assets/console-canvas-model.mjs';
+import {CANVAS_TYPES,createCanvasObject,validateCanvasObjects,duplicateCanvasObject,canvasPointerGeometry} from '../../assets/console-canvas-model.mjs';
 import {applyConsoleContent} from '../../scripts/preview/console-content.mjs';
 import fs from 'node:fs';import path from 'node:path';import {Readable} from 'node:stream';import {createImageRoutes} from '../../scripts/preview/image-routes.mjs';
 import fixtures from './hw-original-fixtures.json' with {type:'json'};import {importHwLayoutContent} from '../../scripts/preview/hw-layout-content.mjs';
+test('all eight resize directions stay in the canvas and keep the opposite anchor fixed',()=>{
+ const o=createCanvasObject('image','img');
+ for(const h of ['n','ne','e','se','s','sw','w','nw'])for(const d of [-2000,0,2000]){
+  const r=canvasPointerGeometry(o,d,d,h);assert.equal(validateCanvasObjects([{...o,...r}]),true);
+  if(h.includes('w'))assert.ok(Math.abs(r.x+r.w-o.x-o.w)<.001);else assert.equal(r.x,o.x);
+  if(h.includes('n'))assert.ok(Math.abs(r.y+r.h-o.y-o.h)<.001);else assert.equal(r.y,o.y);
+ }
+ for(const h of ['nw','ne','sw','se'])for(const [dx,dy] of [[-2000,-2000],[2000,2000],[80,-40]]){
+  const r=canvasPointerGeometry(o,dx,dy,h,true);
+  assert.ok(Math.abs(r.w/r.h-o.w/o.h)<.001);assert.equal(validateCanvasObjects([{...o,...r}]),true);
+ }
+ assert.deepEqual(canvasPointerGeometry(o,-2000,2000),{x:0,y:720-o.h,w:o.w,h:o.h});
+});
 test('all insert types are local, bounded and preserve explicit pending numbers',()=>{const all=Object.keys(CANVAS_TYPES).map((k,i)=>createCanvasObject(k,'canvas-'+i));assert.equal(validateCanvasObjects(all),true);assert.ok(all.find(o=>o.kind==='chart').items.every(v=>v.value===null));assert.throws(()=>validateCanvasObjects([{...all[0],text:'x',w:2000}]),/画布/);assert.throws(()=>validateCanvasObjects([{...all.find(o=>o.kind==='image'),src:'https://example.com/private.png'}]),/导入/);});
 test('copies have independent identifiers and stable image slot indices',()=>{const a=createCanvasObject('image','a'),b=duplicateCanvasObject(a,'b',[a]);assert.equal(a.mediaIndex,100);assert.equal(b.mediaIndex,101);assert.notEqual(a.id,b.id);assert.equal(validateCanvasObjects([a,b]),true);b.x++;assert.notEqual(a.x,b.x);});
 test('layout matching consumes current-page modules/data and excludes deleted blocks without touching planning source',()=>{const doc={title:'当前稿',slides:[{slideId:'s',blocks:[{blockId:'old',type:'paragraph',label:'删除',text:'原文'}],board:{edges:[],nodes:[]}}]},before=structuredClone(doc),module={...createCanvasObject('module','new'),title:'当前论点',text:'用户的新内容',source:'本地来源'},chart={...createCanvasObject('chart','chart'),items:[{label:'A',value:2},{label:'B',value:4}]},table=createCanvasObject('table','table');const out=applyConsoleContent(doc,{editorRemovedBlocks:['old'],editorCanvasObjects:[module,chart,table]});assert.deepEqual(doc,before);assert.deepEqual(out.slides[0].blocks.map(b=>b.blockId),['new','chart','table']);assert.equal(out.slides[0].blocks[0].text,'用户的新内容');assert.deepEqual(out.slides[0].blocks[1].data.values,[2,4]);});

@@ -168,7 +168,7 @@ export function inspectLayout(layout, { compact = false } = {}) {
   const publicControls = controls.map(publicControl);
   const publicControlKeys = publicControls.map(control => control.publicKey).filter(Boolean);
   const mediaSlots = getMediaSlots(record);
-  const decorativeKeys = getDecorativeKeys(page.key);
+  const decorativeKeys = [...getDecorativeKeys(page.key),...page.visualPropKeys||[]];
   // copyKeyRoots:顶层文案根(对象 copy 仍是单键),用于 propShapes/copyBudgets 的递归。
   const copyKeyRoots = getCopyKeyRoots(defaultProps, controls, mediaSlots, decorativeKeys);
   // JAD-212:copyKeys 扁平化(对象 copy 展开成 copy.eyebrow / copy.points[].t),与扁平主题形态一致。
@@ -358,7 +358,7 @@ export function normalizeProps(layout, props = {}) {
 }
 
 function validateAuthoredFillableProps(props = {}, record, mediaSlots = getMediaSlots(record)) {
-  const decorativeKeys = getDecorativeKeys(record.page.key);
+  const decorativeKeys = [...getDecorativeKeys(record.page.key),...record.page.visualPropKeys||[]];
   const copyKeyRoots = getCopyKeyRoots(record.defaultProps, record.controls, mediaSlots, decorativeKeys);
   const copyKeys = expandCopyKeys(record.defaultProps, copyKeyRoots);
   const arrayKeys = getArrayKeys(record.defaultProps, mediaSlots);
