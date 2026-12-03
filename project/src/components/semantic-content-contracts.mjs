@@ -25,6 +25,12 @@ export const HUAWEI_ICON_PAGES=Object.entries({pillars:['能力支柱',2,3],list
 }));
 SEMANTIC_THEME_PAGES.push(...HUAWEI_ICON_PAGES);
 SEMANTIC_THEME_PAGES.push(...HW_THEME_PAGES);
+export const PROGRESSIVE_BODY = {x:64,y:160,w:1152,h:460};
+export const PROGRESSIVE_HEADER = [
+  {id:'meta:title',x:64,y:40,w:1020,h:54},
+  {id:'meta:conclusion',x:64,y:94,w:1060,h:66},
+  {id:'meta:evidence',x:64,y:644,w:880,h:52},
+];
 export const PROGRESSIVE_THEME_PAGES = [
   ['canvas', 'theme17_canvas_composed', 'HUAWEI-CANVAS-COMPOSED', '声明式自由画布', 'Declarative Composed Canvas'],
   ['visual', 'theme17_visual_hero', 'HUAWEI-VISUAL-HERO', '视觉主导创意页', 'Visual-First Hero Canvas'],

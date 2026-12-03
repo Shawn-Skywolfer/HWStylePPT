@@ -85,12 +85,12 @@ function renderDesignCard(){
  const emphasis=design.emphasis==null?'':typeof design.emphasis==='string'?design.emphasis:JSON.stringify(design.emphasis);
  form.innerHTML=(deck
   ? area('tone','整体调性')+selectField('density','信息密度',{'':'默认',minimal:'简洁',balanced:'均衡',detailed:'详尽'})
-   + selectField('paletteMode','配色模式',{'strict-huawei':'标准华为','accent-allowed':'允许强调色','dark-impact':'深色'},'strict-huawei')
+   + selectField('paletteMode','配色模式',{'strict-huawei':'标准华为','accent-allowed':'华为红强调','dark-impact':'局部炭黑重点'},'strict-huawei')
    + `<fieldset><legend>允许轨道</legend>${DESIGN_TRACKS.map(track=>`<label class="check"><input name="allowTracks" type="checkbox" value="${track}" ${(design.allowTracks??DESIGN_TRACKS).includes(track)?'checked':''}>${trackLabels[track]}</label>`).join('')}</fieldset><label class="check"><input name="autoImageGeneration" type="checkbox" ${design.autoImageGeneration===true?'checked':''}>授权自动生图（可能产生费用）</label>`
   : selectField('preferredTrack','首选轨道',{'':'自动',...trackLabels})+area('composition','构图')
    + area('visualElements','视觉元素',Array.isArray(design.visualElements)?design.visualElements.join('\n'):design.visualElements)
    + area('iconHints','图标关键词（每行一个）',design.iconHints?.join('\n'))+area('emphasis','强调内容',emphasis)
-   + selectField('paletteOverride','本页配色',{'':'随全套',light:'浅色',dark:'深色',accent:'强调色'})
+   + selectField('paletteOverride','本页配色',{'':'随全套',light:'标准华为',dark:'局部炭黑重点',accent:'华为红强调'})
    + (legacy?area('visualIntent','视觉建议',legacy):''))
   +area('rawDirectives','原始设计指令')+'<button type="submit">保存设计指令</button>';
  const initial=new FormData(form);

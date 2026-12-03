@@ -55,8 +55,10 @@ AI换版及失败恢复共用单层选项界面：用户选择“按新版式整
 
 `slide.designSpec` 支持 `preferredTrack`、`composition`、`visualElements`、`iconHints`、`emphasis`、`paletteOverride`（`light`、`dark`、`accent`）、`canvasZones` 和原文 `rawDirectives`。分镜模式使用 `brief.workflowMode: "storyboard"`，页面展示文案沿用正文结构，设计指令随脑图节点元数据传递。
 
+所有正文轨道沿用 Theme17 的纯白画布、华为红（`#c7000b`）、高级灰和统一标题及页脚。自由画布的 `dark-impact`、`dark` 和历史构图键 `dark-immersive-split` 使用局部炭黑（`#181818`）强调重点区，搭配高级灰支持区。视觉主导页保留浅色正文面板。
+
 - `template` 适合标准商务解读、图表与业务图标，使用现有 HW / Theme17 版式。
-- `canvas` 使用 `theme17_canvas_composed`。内置构图包括左图右步骤底部指标、中心辐射、深色对比、非对称重点指标和分区网格。自定义 `canvasZones` 为矩形数组，或包含该数组的 `zones` 对象。每个内容区写 `{blockId,x,y,w,h}`，可另设一个 `{role:"visual",x,y,w,h}`。坐标以 1280×720 为基准，约束在 x=64–1216、y=190–628 的正文范围内，分区至少宽 150、高 64，互不重叠。空间不足时报告备用轨道或容量问题。
-- `visual` 使用 `theme17_visual_hero`。默认半幅，可以用“全出血”指定全幅。可替换照片与几何 SVG 位于文字层下方，页面正文与来源保持可编辑。没有照片时保留本地画面。
+- `canvas` 使用 `theme17_canvas_composed`。内置构图包括左图右步骤底部指标、中心辐射、局部炭黑对比、非对称重点指标和分区网格。自定义 `canvasZones` 为矩形数组，或包含该数组的 `zones` 对象。每个内容区写 `{blockId,x,y,w,h}`，可另设一个 `{role:"visual",x,y,w,h}`。坐标以 1280×720 为基准，正文范围为 x=64–1216、y=160–620，分区至少宽 150、高 64，互不重叠。空间不足时报告备用轨道或容量问题。
+- `visual` 使用 `theme17_visual_hero`。默认右侧半幅，可用“全幅”或“全出血”指定横贯正文区的画面。全幅画面使用白色渐变保障左侧文字层对比度。可替换照片或浅灰红线几何图位于文字层下方，标题、来源和右下角品牌标记位于白色区域。页面正文与来源保持可编辑。
 
 新轨道可承载文字与单值指标。结构化图表和表格匹配现有专用版式。逐页轨道仍受全套 `allowTracks`、相邻规则、可见内容和关系检查约束。分镜指定的轨道无法安全呈现时，生成记录标明回退轨道。

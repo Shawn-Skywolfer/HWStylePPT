@@ -22,7 +22,7 @@ const slides=[
     {blockId:'primary',label:'主仓方案',text:'主仓覆盖常规发运，实时记录本地库存。',evidence:'主仓运营台账'},
     {blockId:'reserve',label:'备仓方案',text:'备仓接管异常订单，按缺货信号启动调拨。',evidence:'紧急调拨演练'},
   ]},
-  {slideId:'hero',title:'交付网络连接供应与需求',conclusion:'跨区域协同把各节点连成一条可恢复的链。',evidence:'来源：网络规划访谈',designSpec:{preferredTrack:'visual',composition:'全出血视觉海报',visualElements:['红色悬索桥连接两个产业节点','暮色中的跨区域协作隐喻']},blocks:[
+  {slideId:'hero',title:'交付网络连接供应与需求',conclusion:'跨区域协同把各节点连成一条可恢复的链。',evidence:'来源：网络规划访谈',designSpec:{preferredTrack:'visual',composition:'全幅工程视觉',visualElements:['红色悬索桥连接两个产业节点','浅灰工程制图风格的跨区域协作隐喻']},blocks:[
     {blockId:'network',label:'连接关键节点',text:'共享库存状态与交付承诺，统一异常响应。',evidence:'网络规划访谈记录'},
   ]},
 ];
@@ -40,24 +40,75 @@ const layouts=goal.slides.map(s=>s.layout);
 assert.equal(layouts[0],'theme17_page004');
 assert.match(layouts[1],/^theme17_(page|content_|chart_)/);
 assert.deepEqual(layouts.slice(2),['theme17_canvas_composed','theme17_visual_hero']);
-assert.match(mapping.slides[3].visualPlan.imagePrompt.prompt,/红色悬索桥[\s\S]*稳健、科技感[\s\S]*全出血视觉海报/);
+assert.match(mapping.slides[3].visualPlan.imagePrompt.prompt,/红色悬索桥[\s\S]*稳健、科技感[\s\S]*全幅工程视觉/);
 const html=fs.readFileSync(path.join(work,'ppt/index.html'),'utf8');
 assert.match(html,/data-conceptual-backdrop="bridge"/);
 assert.match(html,/mediaPrompts/);
 
 const screenshotDir=path.join(dir,'screenshots');
-const validation=await validateRenderedContent(path.join(work,'ppt'),read('confirmed-content.json'),goal,{mapping,screenshotDir});
+const validation=await validateRenderedContent(path.join(work,'ppt'),read('confirmed-content.json'),goal,{mapping});
 assert.deepEqual(validation.errors,[]);
 assert.deepEqual(validation.bindingIssues,[]);
 assert.equal(validation.checks.length,4);
 const browser=await launchExportBrowser(chromium);
 try{
-  const page=await browser.newPage();
+  const page=await browser.newPage({viewport:{width:1600,height:1000},deviceScaleFactor:1.5});
   let calls=0;
   await page.route('**/api/image-generate',route=>{calls++;return route.abort();});
   await page.goto(pathToFileURL(path.join(work,'ppt/index.html')).href);
   const controls=page.locator('#deck > [data-vm-slide-id="composed"] [data-prop-controls]');
   assert.deepEqual(JSON.parse(await controls.getAttribute('data-prop-controls')),[]);
+  const rendered=page.locator('#deck > .slide');
+  const count=await rendered.count();
+  assert.equal(count,slides.length+1,'include the fixed Huawei closing slide');
+  fs.mkdirSync(screenshotDir,{recursive:true});
+  for(let i=0;i<count;i++){
+    await page.evaluate(index=>window.go(index,{animate:false,force:true}),i);
+    await page.evaluate(()=>document.fonts.ready);
+    await rendered.nth(i).screenshot({path:path.join(screenshotDir,`slide-${String(i+1).padStart(2,'0')}.png`),animations:'disabled'});
+  }
+  const style=await page.evaluate(()=>{
+    const canvas=document.querySelector('#deck > [data-vm-slide-id="composed"] .progressive-canvas');
+    const hero=document.querySelector('#deck > [data-vm-slide-id="hero"] .progressive-canvas');
+    const computed=(el,property)=>getComputedStyle(el)[property];
+    const focus=canvas.querySelector('[data-focus="true"]'),companion=canvas.querySelector('[data-focus="false"]'),art=hero.querySelector('.progressive-art');
+    const header=(slide,field)=>{const el=slide.querySelector(':scope > [data-content-field="'+field+'"]');return ['left','top','width','fontSize','lineHeight','color'].map(property=>computed(el,property));};
+    const palettes=['dark','light','accent'].map(palette=>{
+      canvas.dataset.palette=palette;
+      return [computed(canvas,'backgroundColor'),computed(focus,'backgroundColor'),computed(focus.querySelector('h2'),'backgroundColor'),computed(focus,'borderTopColor')];
+    });
+    canvas.dataset.palette='dark';
+    return {
+      palettes,
+      heroWhite:computed(hero,'backgroundColor'),
+      title:header(canvas,'title'),
+      lead:header(hero,'conclusion'),
+      source:header(hero,'evidence'),
+      compareHeights:[computed(focus,'height'),computed(companion,'height')],
+      darkBody:computed(focus.querySelector('[data-content-field="text"]'),'color'),
+      companion:computed(companion,'backgroundColor'),
+      heroPanel:[computed(hero.querySelector('.progressive-card'),'backgroundColor'),computed(hero.querySelector('.progressive-card'),'borderLeftColor')],
+      art:[computed(art,'top'),computed(art,'height'),computed(art,'backgroundColor')],
+      scrim:computed(art.querySelector('.progressive-scrim'),'backgroundImage'),
+      logos:[canvas,hero].map(slide=>slide.querySelector(':scope > .hw-brand')?.getAttribute('src')),
+    };
+  });
+  assert.deepEqual(style.palettes,[
+    ['rgb(255, 255, 255)','rgb(24, 24, 24)','rgb(24, 24, 24)','rgb(199, 0, 11)'],
+    ['rgb(255, 255, 255)','rgb(245, 246, 247)','rgba(0, 0, 0, 0)','rgb(199, 0, 11)'],
+    ['rgb(255, 255, 255)','rgb(245, 246, 247)','rgb(199, 0, 11)','rgb(199, 0, 11)'],
+  ]);
+  assert.equal(style.heroWhite,'rgb(255, 255, 255)');
+  assert.deepEqual(style.title,['64px','40px','1020px','34px','42.5px','rgb(24, 24, 24)']);
+  assert.deepEqual(style.lead,['64px','94px','1060px','18px','26.1px','rgb(96, 101, 107)']);
+  assert.deepEqual(style.source,['64px','644px','880px','12px','16.8px','rgb(136, 141, 146)']);
+  assert.deepEqual(style.compareHeights,['460px','460px']);
+  assert.equal(style.darkBody,'rgb(213, 215, 218)');
+  assert.equal(style.companion,'rgb(245, 246, 247)');
+  assert.deepEqual(style.heroPanel,['rgba(255, 255, 255, 0.94)','rgb(199, 0, 11)']);
+  assert.deepEqual(style.art,['160px','460px','rgb(245, 246, 247)']);
+  assert.match(style.scrim,/rgba\(255, 255, 255, 0\.96\) 0%.*rgba\(255, 255, 255, 0\.18\) 100%/);
+  assert.deepEqual(style.logos,['assets/huawei-logo.png','assets/huawei-logo.png']);
   await page.evaluate(()=>window.go(3,{animate:false,force:true}));
   await page.locator('#image-source-panel [data-image-slot="0"]').click();
   assert.equal(await page.locator('[data-prompt]').inputValue(),mapping.slides[3].visualPlan.imagePrompt.prompt);
@@ -88,4 +139,4 @@ for(const index of [2,3]){
   const page=slides[index],expected=[page.title,page.conclusion,page.evidence,...page.blocks.flatMap(b=>[b.label,b.text,b.evidence])];
   for(const copy of expected){assert.ok(shapeText.some(text=>text.includes(copy)),`Missing editable copy on slide ${index+1}: ${copy}`);editableFields++;}
 }
-console.log(JSON.stringify({ok:true,layouts,renderedPages:validation.checks.length,errors:validation.errors.length,collisions:validation.bindingIssues.length,promptPrefill:true,editableFields,heroSvgImages:exportSummary.slideSummaries[3].svgImages,pptxBytes:fs.statSync(file).size,file,screenshotDir,exportReport,export:exportRun.stdout.trim()},null,2));
+console.log(JSON.stringify({ok:true,layouts,renderedPages:validation.checks.length,errors:validation.errors.length,collisions:validation.bindingIssues.length,brandStyles:true,promptPrefill:true,editableFields,heroSvgImages:exportSummary.slideSummaries[3].svgImages,pptxBytes:fs.statSync(file).size,file,screenshotDir,screenshots:fs.readdirSync(screenshotDir),exportReport,export:exportRun.stdout.trim()},null,2));

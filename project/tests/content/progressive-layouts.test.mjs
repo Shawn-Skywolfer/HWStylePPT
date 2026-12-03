@@ -37,7 +37,44 @@ test('all five archetypes plan non-overlapping and registered content geometry',
   assert.equal(boxes.length,slide.blocks.length);
   assert.ok(boxes.every((a,i)=>boxes.slice(i+1).every(b=>!intersect(a,b))));
   if(archetype==='hub-spoke-radial')assert.equal(props.layout.radial.length,2);
-  if(archetype==='dark-immersive-split')assert.equal(props.palette,'dark');
+  if(archetype==='declarative-grid')assert.equal(boxes.some(box=>box.focus),false);
+  if(archetype==='dark-immersive-split'){
+   assert.equal(props.palette,'dark');
+   assert.equal(boxes.filter(box=>box.focus).length,1);
+   assert.equal(Math.min(...boxes.map(box=>box.y)),160);
+   assert.equal(Math.max(...boxes.map(box=>box.y+box.h)),620);
+  }
+ }
+});
+
+test('a two-column comparison fills the content band and shares the Theme17 header geometry',()=>{
+ const [slide,document]=normalized({composition:'dark-immersive-split'});
+ slide.blocks=slide.blocks.slice(0,2);
+ const {props}=planProgressiveSlide(slide,document,'canvas');
+ assert.deepEqual(props.layout.nodes.slice(0,2).map(({x,y,w,h})=>({x,y,w,h})),[
+  {x:64,y:160,w:562,h:460},{x:654,y:160,w:562,h:460},
+ ]);
+ assert.deepEqual(props.layout.nodes.slice(2),[
+  {id:'meta:title',x:64,y:40,w:1020,h:54},
+  {id:'meta:conclusion',x:64,y:94,w:1060,h:66},
+  {id:'meta:evidence',x:64,y:644,w:880,h:52},
+ ]);
+});
+
+test('hero artwork and the executive overlay share the content band while the header and logo stay clear',()=>{
+ for(const [composition,placement,visual] of [
+  ['', 'half', {x:624,y:160,w:592,h:460}],
+  ['全幅', 'full', {x:0,y:160,w:1280,h:460}],
+ ]){
+  const [slide,document]=normalized({preferredTrack:'visual',composition});
+  slide.blocks=slide.blocks.slice(0,1);
+  const {props}=planProgressiveSlide(slide,document,'visual');
+  assert.equal(props.palette,'light');
+  assert.equal(props.visualPlacement,placement);
+  assert.deepEqual(props.layout.visual,visual);
+  const [overlay]=props.layout.nodes;
+  assert.equal(overlay.y-visual.y,visual.y+visual.h-(overlay.y+overlay.h));
+  assert.ok(overlay.h>=330);
  }
 });
 

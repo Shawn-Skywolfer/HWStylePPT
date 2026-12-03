@@ -15,7 +15,7 @@ description: "Create Huawei-style PPTs with Theme17 using fine mindmap review, s
 
 DashiAI-PPT-Huawei-Lite 采用 Theme17 华为风格。新任务根据素材成熟度与设计具体度用 `route --input <文本>` 或 `route --source <文件>` 获取推荐，在 Agent 对话中确认模式。零散素材走精细模式（`fine`），逐页内容清晰且使用默认美学走标准直出（`direct`），有逐页构图、插画或视觉风格要求走分镜模式（`storyboard`）。用户已明确模式时直接沿用。先完成受众、场合与核心诉求的问答，再创建页面。分镜默认 `direct --mode storyboard`，明确要求审稿时用 `create --mode storyboard`。
 
-分镜逐页选择呈现轨道。标准模板承载正文、图表与业务 ICON。声明式自由画布按构图或像素分区排布。视觉主导创意页以可替换图片或本地几何画面承载视觉，正文仍可编辑。全套与逐页指令写入各自 `designSpec`，在脑图右侧“设计指令卡”审核。视觉元素预填到图片提示词。用户明确允许自动生图并配有可用的本机图像服务时，生成程序才调用图片接口。字段与安全区见 [内容与版式契约](references/content-contracts.md)。
+分镜逐页选择呈现轨道。标准模板承载正文、图表与业务 ICON。声明式自由画布按构图或像素分区排布。视觉主导创意页以可替换图片或本地几何画面承载视觉，正文仍可编辑。三轨正文统一采用 Theme17 的纯白画布、华为红和高级灰，炭黑可用于自由画布的局部重点卡。全套与逐页指令写入各自 `designSpec`，在脑图右侧“设计指令卡”审核。视觉元素预填到图片提示词。用户明确允许自动生图并配有可用的本机图像服务时，生成程序才调用图片接口。字段与安全区见 [内容与版式契约](references/content-contracts.md)。
 
 ## 界面交互
 

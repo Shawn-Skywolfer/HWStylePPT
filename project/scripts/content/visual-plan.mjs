@@ -4,14 +4,13 @@ import {orderedBoardBlocks,normalizeBoard,nodeIdForBlock} from './board-model.mj
 import {WorkbenchError} from './model.mjs';
 import {CANVAS_ARCHETYPES} from './design-spec.mjs';
 import {explicitFocusBlockId,requestedDesignTrack} from './visual-strategy.mjs';
-import {PROGRESSIVE_THEME_PAGES} from '../../src/components/semantic-content-contracts.mjs';
+import {PROGRESSIVE_THEME_PAGES,PROGRESSIVE_BODY as BODY,PROGRESSIVE_HEADER} from '../../src/components/semantic-content-contracts.mjs';
 
 const lines=(text,width,font)=>String(text||'').split('\n').reduce((sum,line)=>sum+(line?Math.ceil(charLength(line)/Math.max(1,(width-8)/font)):1),0);
 function heightFor(block,node){const w=node.w-36;if(node.variant==='compact'){const f=node.fontSize||18;return 24+(block.label?lines(block.label,w,19)*24+5:0)+(block.text?lines(block.text,w,f)*f*1.42:0)+(block.evidence?lines(block.evidence,w,12)*17+5:0);}return 36+(block.label?lines(block.label,w,22)*29.7+13:0)+(block.text?lines(block.text,w,20)*29:0)+(block.evidence?lines(block.evidence,w,14)*20.3+10:0)+Math.max(0,[block.label,block.text,block.evidence].filter(Boolean).length-1)*12;}
 function fail(slide,issues){const error=new WorkbenchError(`第 ${slide.order} 页“${slide.title}”需要调整内容编排，未生成 PPT：\n${issues.slice(0,5).join('\n')}\n原确认稿未改变。请在脑图中调整内容，或在诊断控制台点击“AI 精炼候选 / AI 拆页候选”，确认后再生成。`,422,'LAYOUT_REVIEW_REQUIRED');error.details={slideId:slide.slideId,issues,suggestions:['定位问题页并调整脑图内容或关系','点击 AI 精炼候选，先预览确认','点击 AI 拆页候选，先确认页数变化']};throw error;}
 
 const zone=(x,y,w,h)=>({x,y,w,h});
-const BODY=zone(64,190,1152,438);
 const cellRows=(items,box,columns=2,gap=18)=>{
  const rows=Array.from({length:Math.ceil(items.length/columns)},(_,i)=>items.slice(i*columns,(i+1)*columns));
  const available=box.h-gap*(rows.length-1);
@@ -28,14 +27,27 @@ const cellRows=(items,box,columns=2,gap=18)=>{
 const overlaps=(a,b)=>a.x<b.x+b.w&&b.x<a.x+a.w&&a.y<b.y+b.h&&b.y<a.y+a.h;
 const safeZone=z=>z&&['x','y','w','h'].every(k=>Number.isFinite(z[k]))&&z.w>=150&&z.h>=64&&z.x>=BODY.x&&z.y>=BODY.y&&z.x+z.w<=BODY.x+BODY.w+.001&&z.y+z.h<=BODY.y+BODY.h+.001;
 const metricProps=block=>block.data?Object.fromEntries(['value','unit','delta','detail','baseline'].filter(key=>block.data[key]!=null).map(key=>[key,block.data[key]])):{};
-const metricHeight=(block,w,focus)=>block.data?lines([block.data.value,block.data.unit].filter(x=>x!=null).join(' '),w,focus?42:25)*(focus?52:32)+['delta','detail','baseline'].reduce((h,key)=>h+(block.data[key]!=null?lines(block.data[key],w,16)*22:0),0)+6:0;
+const metricHeight=(block,w,focus)=>{
+ if(!block.data)return 0;
+ const value=lines([block.data.value,block.data.unit].filter(x=>x!=null).join(' '),w,focus?42:25)*(focus?52:32)+8;
+ return value+['delta','detail','baseline'].reduce((h,key)=>h+(block.data[key]!=null?lines(block.data[key],w,17)*25+8:0),0);
+};
+function executiveCardHeight(block,node,focus){
+ const compact=node.h<220,w=node.w-(compact?26:42);
+ const heading=block.label?lines(block.label,w,19)*24+(compact?14:28):0;
+ const copy=block.text?lines(block.text,w,17)*24.65+8:0;
+ const source=block.evidence?lines(block.evidence,w,12)*17+10:0;
+ return heading+copy+source+metricHeight(block,w,focus)+(compact?22:36);
+}
 
 export function planProgressiveSlide(slide,document,track){
  const page=PROGRESSIVE_THEME_PAGES.find(item=>item.track===track),design=slide.designSpec||{};
  const directive=[design.composition,design.rawDirectives,design.visualElements].flat().filter(Boolean).join('\n');
  const archetype=track==='visual'?'visual-hero':Object.entries(CANVAS_ARCHETYPES).find(([key,pattern])=>design.composition===key||pattern.test(directive))?.[0]||'declarative-grid';
- const palette=design.paletteOverride||((archetype==='dark-immersive-split'||document.designSpec?.paletteMode==='dark-impact'||track==='visual')?'dark':document.designSpec?.paletteMode==='accent-allowed'?'accent':'light');
- const blocks=orderedBoardBlocks(slide),focus=explicitFocusBlockId(slide)||blocks.find(b=>b.data?.kind==='metric')?.blockId||blocks[0]?.blockId;
+ const palette=design.paletteOverride||((archetype==='dark-immersive-split'||document.designSpec?.paletteMode==='dark-impact')?'dark':document.designSpec?.paletteMode==='accent-allowed'?'accent':'light');
+ const blocks=orderedBoardBlocks(slide);
+ const primaryZone=track==='canvas'&&(palette==='dark'||['hub-spoke-radial','hero-kpi-asymmetric','dark-immersive-split'].includes(archetype));
+ const focus=explicitFocusBlockId(slide)||blocks.find(b=>b.data?.kind==='metric')?.blockId||(primaryZone?blocks[0]?.blockId:null);
  if(!blocks.length||blocks.length>page.arrayCapacities.cards)fail(slide,['该画布需要 1–12 个内容块。']);
  if(blocks.some(b=>b.data&&(b.data.kind!=='metric'||!Number.isFinite(b.data.value))))fail(slide,['该画布支持正文和单值业务指标。图表和表格需使用专用版式。']);
  if(slide.media?.length>1)fail(slide,['该画布最多可承载一张图片。']);
@@ -43,8 +55,9 @@ export function planProgressiveSlide(slide,document,track){
  let nodes,visual=null,visualPlacement='';
  if(track==='visual'){
   visualPlacement=/全出血|全幅|full.bleed/i.test(directive)?'full':'half';
-  visual=visualPlacement==='full'?zone(0,0,1280,720):zone(662,178,554,450);
-  nodes=cellRows(blocks,zone(64,202,visualPlacement==='full'?620:574,426),blocks.length>4?2:1);
+  visual=visualPlacement==='full'?zone(0,BODY.y,1280,BODY.h):zone(624,BODY.y,592,BODY.h);
+  const textArea=blocks.length===1?zone(BODY.x,BODY.y+60,visualPlacement==='full'?530:536,340):zone(BODY.x,BODY.y,536,BODY.h);
+  nodes=cellRows(blocks,textArea,blocks.length>4?2:1);
  }else if(design.canvasZones){
   const custom=Array.isArray(design.canvasZones)?design.canvasZones:design.canvasZones.zones;
   if(!Array.isArray(custom)||custom.some(z=>!safeZone(z)))fail(slide,['自定义分区必须位于正文安全区内，且提供数值 x、y、w、h。']);
@@ -56,20 +69,22 @@ export function planProgressiveSlide(slide,document,track){
   const metrics=blocks.filter(b=>b.data?.kind==='metric');
   const steps=blocks.filter(b=>!metrics.includes(b));
   if(!metrics.length&&steps.length>1)metrics.push(steps.pop());
-  visual=zone(64,190,470,metrics.length?280:438);
-  nodes=[...cellRows(steps,zone(554,190,662,visual.h),1,10),...cellRows(metrics,zone(64,488,1152,140),Math.max(1,metrics.length),14)];
+  visual=zone(BODY.x,BODY.y,470,metrics.length?290:BODY.h);
+  nodes=[...cellRows(steps,zone(554,BODY.y,662,visual.h),1,14),...cellRows(metrics,zone(BODY.x,466,BODY.w,154),Math.max(1,metrics.length),14)];
  }else if(archetype==='hub-spoke-radial'&&rest.length<=6){
-  nodes=[{id:focus,...zone(476,325,328,168)},...rest.map((b,i)=>{
-   const ring=[zone(64,190,318,134),zone(898,190,318,134),zone(64,342,318,134),zone(898,342,318,134),zone(64,494,318,134),zone(898,494,318,134)];
-   return {id:b.blockId,...ring[i]};
-  })];
+  const spokes=side=>{
+   const items=rest.filter((_,i)=>i%2===side);
+   const h=Math.min(384,items.length*150+(items.length-1)*16);
+   return cellRows(items,zone(side===0?64:898,BODY.y+(BODY.h-h)/2,318,h),1,16);
+  };
+  nodes=[{id:focus,...zone(476,280,328,220)},...spokes(0),...spokes(1)];
  }else if(archetype==='hero-kpi-asymmetric'){
-  nodes=[{id:focus,...zone(64,190,444,438)},...cellRows(rest,zone(532,190,684,438),rest.length>4?2:1)];
+  nodes=[{id:focus,...zone(BODY.x,BODY.y,444,BODY.h)},...cellRows(rest,zone(532,BODY.y,684,BODY.h),rest.length>4?2:1)];
  }else if(archetype==='dark-immersive-split'){
   nodes=cellRows(blocks,BODY,2,28);
  }else{
   if(archetype==='hub-spoke-radial')fail(slide,['中心辐射布局最多可承载六个外围内容块。']);
-  if(slide.media?.length){visual=zone(760,190,456,438);nodes=cellRows(blocks,zone(64,190,672,438),2);}
+  if(slide.media?.length){visual=zone(760,BODY.y,456,BODY.h);nodes=cellRows(blocks,zone(BODY.x,BODY.y,672,BODY.h),2);}
   else nodes=cellRows(blocks,BODY,blocks.length>6?3:2);
  }
  if(slide.media?.length&&!visual)fail(slide,['当前构图未为已有图片指定可用的视觉区。']);
@@ -77,15 +92,12 @@ export function planProgressiveSlide(slide,document,track){
  if(areas.some((z,i)=>!safeZone(z)||areas.slice(i+1).some(other=>overlaps(z,other))))fail(slide,['画布分区过小、越界或发生交叠。']);
  const byId=new Map(blocks.map(b=>[b.blockId,b]));
  const measured=nodes.map(n=>{
-  const block=byId.get(n.id),focusCard=n.id===focus&&(archetype==='hero-kpi-asymmetric'||archetype==='hub-spoke-radial');
-  const extra=archetype==='dark-immersive-split'?46:0;
-  const needed=heightFor(block,{...n,w:n.w-(extra?24:0),variant:'compact',fontSize:17})+metricHeight(block,n.w-36,focusCard)+extra+5;
-  if(needed>n.h)fail(slide,['正文或指标超出当前分区可用高度。']);
-  const compact=track==='visual'||(!design.canvasZones&&archetype==='dark-immersive-split');
-  return {...n,h:compact?Math.min(n.h,Math.max(132,needed+24)):n.h,type:block.type,focus:focusCard};
+  const block=byId.get(n.id),focusCard=n.id===focus;
+  if(executiveCardHeight(block,n,focusCard)>n.h)fail(slide,['正文或指标超出当前分区可用高度。']);
+  return {...n,type:block.type,focus:focusCard};
  });
  const board=normalizeBoard(slide.board,slide);
- const nodesWithHeader=[...measured,{id:'meta:title',...zone(64,40,1152,68)},{id:'meta:conclusion',...zone(64,112,1152,65)},{id:'meta:evidence',...zone(64,644,960,54)}];
+ const nodesWithHeader=[...measured,...PROGRESSIVE_HEADER.map(node=>({...node}))];
  const translate=id=>id.replace(/^block:/,'');
  const edges=board.edges.map(e=>({...e,from:translate(e.from),to:translate(e.to)}));
  const radial=archetype==='hub-spoke-radial'&&!edges.length?rest.map(b=>({from:focus,to:b.blockId})):[];
