@@ -1,6 +1,6 @@
 ---
 name: dashiai-ppt-huawei-lite
-description: "Create Huawei-style PPTs with Theme17. First ask whether to use fine-grained mind-map review or direct generation, then clarify the audience and purpose in Agent chat. Supports rich layout matching, visible AI content adaptation with approval, per-page parallel task queues with logs, local Agent bridging, undo/redo, and PPTX/PDF export."
+description: "Create Huawei-style PPTs with Theme17 using fine mindmap review, standard direct generation, or storyboard directives. Supports standard templates, declarative canvases, and visual-first pages with editable PPTX export."
 ---
 
 # DashiAI-PPT-Huawei-Lite
@@ -15,6 +15,7 @@ description: "Create Huawei-style PPTs with Theme17. First ask whether to use fi
 
 DashiAI-PPT-Huawei-Lite 采用 Theme17 华为风格。新任务根据素材成熟度与设计具体度用 `route --input <文本>` 或 `route --source <文件>` 获取推荐，在 Agent 对话中确认模式。零散素材走精细模式（`fine`），逐页内容清晰且使用默认美学走标准直出（`direct`），有逐页构图、插画或视觉风格要求走分镜模式（`storyboard`）。用户已明确模式时直接沿用。先完成受众、场合与核心诉求的问答，再创建页面。分镜默认 `direct --mode storyboard`，明确要求审稿时用 `create --mode storyboard`。
 
+分镜逐页选择呈现轨道。标准模板承载正文、图表与业务 ICON。声明式自由画布按构图或像素分区排布。视觉主导创意页以可替换图片或本地几何画面承载视觉，正文仍可编辑。全套与逐页指令写入各自 `designSpec`，在脑图右侧“设计指令卡”审核。视觉元素预填到图片提示词。用户明确允许自动生图并配有可用的本机图像服务时，生成程序才调用图片接口。字段与安全区见 [内容与版式契约](references/content-contracts.md)。
 
 ## 界面交互
 
@@ -32,7 +33,7 @@ DashiAI-PPT-Huawei-Lite 采用 Theme17 华为风格。新任务根据素材成�
 
 ## 版本
 
-当前版本: `0.19.7`
+当前版本: `0.20.0`
 
 换版菜单与图片开关按实际档位的图框数量显示。若图标版式只在无图时放得下原文，应提供需确认的 AI 适配路径，而不是把它列为可直接配图的版式；打开图片仍须保留完整正文。
 
@@ -52,7 +53,7 @@ HW 原稿图表在“图表数据 → 图表显示”支持坐标轴刻度、原
 
 换版先核对角色、分组授权、真实媒体几何容量与原有关系。目标需要把流程/因果/层级改为其他表达时，先取得独立“关系表达调整”授权，再生成待审阅候选；原关系逐条保留为连线或可见正文，并展示去向，不允许把语义冲突当成字数问题反复调用模型。没有授权、数量已知不兼容或来源最低容量不符时，不调用模型。HW 图文矩阵按原稿标题带、正文内边距、空标题间距及英文换行估算容量；HW 图表说明映射至原稿已有注释/来源区域，保持构图与来源完整。所有目标仍需通过真实浏览器检查；不能把结构探测当成已实测，更不能承诺任意内容适用所有模板。
 
-默认内容呈现硬性分档：**图文并茂＝多个业务 ICON（实际可见 3 个及以上） > 其他 ICON 版式＝真实数据图表＝Highlight > 普通文字版式**。同一档内再比较内容适配、HW 优先和全篇节奏；功能数量不累计加分，多个第二档能力不能压过第一档。以真实可见 ICON 数计数，不能为达标添加无关图标；普通卡片不冒充 Highlight。关系、事实、必要解释、容量和素材授权先满足，用户手选版式保留。仅授权预留槽时保留可上传槽，不伪造截图、不自动付费生图。无真实结构化数据不强画图表，不把不同单位画在同一纵轴。重点须有原稿依据，不默认把第一块当重点。可在 brief.visualPreferences 中按 media/icons/highlight/charts 关闭对应偏好；精细、直出及自动 Agent 策划共用此分档。
+兼容内容、容量及关系的明确逐页设计指令优先。默认内容呈现分档为 **图文并茂＝实际可见业务 ICON ≥ 3 个 > 其他 ICON 版式＝真实数据图表＝Highlight > 普通文字版式**。同档比较内容适配、HW 优先与全篇节奏。真实关系、事实、必要解释、容量及素材授权始终适用。手选安全版式优先。图表使用真实结构化数据，重点须有原稿依据。可在 `brief.visualPreferences` 中按 media、icons、highlight、charts 控制偏好。
 
 内容块内的备注/来源必须排在正文实际最后一行之后，不能按预估字数设置固定纵坐标。ICON 版式的正文与备注使用连续排布，改字、换行、改字号和重渲染后仍跟随；旧数字强调页的说明按实际字形底部避让。生成/换版的浏览器检查必须同时核对备注与正文交叠，不以“都没越过外框”替代内部排布检查。放不下时保留内容并报告容量问题，不叠放、隐藏或缩小备注来通过。
 
@@ -60,7 +61,7 @@ HW 原稿图表在“图表数据 → 图表显示”支持坐标轴刻度、原
 
 默认优先使用合适的已批准 HW 原稿系列，但表达适合度、必要解释、真实关系和素材需求优先于 HW 页数。比较安全候选的阅读路径、构图家族、解释密度和全篇节奏；同等质量优先 HW，不设最低 HW 页数配额。不能为了套 HW 删正文、造数据、启用暂停模板或改原稿外观；保留用户明确的手选版式。
 
-精细模式与直接生成模式均执行硬规则：任何物理相邻的两个正文页必须采用不同的已登记 layout ID；封面、章节页和固定封底豁免并中断相邻关系。不能通过改名、改颜色、字号或仅改槽数冒充不同版式。整套选版须前瞻检查，不能逐页贪心后才发现下一页无可用版式；生成、实测、控制台单页换版及保存应用均保留该约束。确无满足内容/容量/数据与相邻限制的组合时，保留原稿并明确请求适配/拆页确认，不造数据或删内容凑版式。
+三个模式均执行相邻正文页使用不同已登记 layout ID 的规则。封面、章节页和固定封底豁免并中断相邻关系。整套选版、实测、控制台单页换版及保存应用均核对该约束。确无满足内容、容量、数据与相邻限制的组合时，保留原稿并请求确认适配或拆页。
 
 默认内容策划面向商务咨询、大企业内部汇报与内部提案，而非极简 Keynote。主标题给出判断，正文保留有层级的解释/机制、证据/案例、业务含义和必要条件/边界；去掉重复与冗余，不把完整论证压成口号、短标签或无上下文数字。优先让版式适配合理的信息密度，内容过多时给出拆页或内容适配候选供确认，不为留白过度简化、不为填满补造无关文字。用户明确要求极简演讲稿等其他表达方式时再按该要求调整。
 
@@ -140,7 +141,7 @@ node <skill-root>/scripts/check_latest_version.mjs
 
 开始新 PPT 任务时，首先问模式，随后在 Agent 当前聊天窗口问清缺失的：① 主要受众及关注点；② 使用场合；③ 最重要要求 / 希望促成的判断或行动。已有答案不重复问；可将模式与缺失需求放在同一轮简短问题中。再按需确认时长、页数和图片授权。信息不足先等待，不生成草稿或网页。将实际回答写入 `brief`，包括 `workflowMode:"fine"` 或 `"direct"`；`confirmed:true` 表示需求来自用户回答或明确委托，不得编造。新建项目缺模式返回 `WORKFLOW_MODE_REQUIRED`；需求不全返回 `AGENT_INTAKE_REQUIRED`。已有项目恢复不重复强制访谈。
 
-写任何内容初稿之前，必须阅读 [references/joint-visual-planning.md](references/joint-visual-planning.md)，运行 `design-catalog` 认识整库表达能力；对关键页先比较至少两种不同表达方式并读取真实 `constraints`，再组织内容。每页 `visualIntent` 说明判断目标、主次/关系、阅读路径及媒体/数据边界；不是只填“Bento/四卡片”。`fit-plan` 的 `visualRelationshipProposals` 必须核对原文：未确认初稿可据原文修正，已有确认稿仅提出候选。禁止把独立场景硬连成流程，或把“能放下”当成“表达最好”。精细和直出模式均执行此流程。
+写内容初稿前运行 `design-catalog`，对关键页比较至少两种表达方式并读取 `constraints`。使用 `visualIntent` 记录阅读路径与关系，用 `designSpec` 保存用户的布局和视觉指令。按原文核对 `fit-plan` 的 `visualRelationshipProposals`，对已有确认稿提出可审核的候选。规划流程见 [内容—视觉联合策划](references/joint-visual-planning.md)。
 
 精细入口：`node <skill-root>/scripts/content-workbench.mjs create --mode fine --project <本次项目目录> --plan <content-draft.json> --source <原始文本.md>`，随后 `start --project <同一目录>`，默认浏览器打开脑图，Agent 无需等待。用户微调确认后在工作台生成 PPT。
 

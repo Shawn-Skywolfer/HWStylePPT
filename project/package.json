@@ -1,6 +1,6 @@
 {
   "name": "dashiai-ppt-huawei-lite-runtime",
-  "version": "0.19.7",
+  "version": "0.20.0",
   "private": true,
   "type": "module",
   "engines": {

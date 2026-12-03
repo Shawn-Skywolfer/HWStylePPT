@@ -1,10 +1,10 @@
 # 内容与版式契约
 
-两种模式都在分析材料、编写初稿之前读取本文件。先在 Agent 对话确认需求，再查询适合该内容角色的候选，读取候选的真实约束；不要先写任意数量、任意长度的内容再硬塞模板。
+精细、标准直出与分镜模式均在编写初稿前读取本文件。在 Agent 对话确认需求后，按内容角色查询候选及其约束，再确定页数与分块。
 
 默认按商务咨询、大企业内部汇报/提案策划：标题提炼判断，正文保留解释机制、证据/案例、业务含义与必要边界。提炼是理清结构、去掉重复，不是把完整论证压成孤立关键词或口号。优先选择能承载这些内容的版式；确需精炼/拆页时给出候选并确认，不以留白为由过度删减。用户明确要求极简演讲等其他方式时再调整表达密度。
 
-精细与直出模式的整套生成均要求物理相邻的两页正文使用不同的已登记 layout ID；封面、章节、封底豁免。同一固定 layout 全篇最多使用两次；`theme17_content_*` 与 `theme17_chart_*` 可复用。颜色、字号、槽数和别名不算不同版式。内容、来源、数据和容量优先保持正确；找不到合法不同版式时返回明确的排版组合问题，不静默降低内容完整性。
+所有模式的相邻正文页使用不同的已登记 layout ID。封面、章节、封底豁免。同一固定 layout 全篇最多使用两次。已登记的 `theme17_content_*`、`theme17_chart_*`、`theme17_canvas_composed` 和 `theme17_visual_hero` 可非相邻复用。所有轨道保留完整的内容、来源与结构化数据。
 
 ## 查询每个版式
 
@@ -54,3 +54,9 @@ AI换版及失败恢复共用单层选项界面：用户选择“按新版式整
 `document.designSpec` 包含 `tone`、`density`（`minimal`、`balanced`、`detailed`）、`paletteMode`（默认 `strict-huawei`，可选 `accent-allowed`、`dark-impact`）、`allowTracks`（默认开放 `template`、`canvas`、`visual`）、`autoImageGeneration`（默认关闭）及原文 `rawDirectives`。只有用户明确授权后才写入 `autoImageGeneration: true`。
 
 `slide.designSpec` 支持 `preferredTrack`、`composition`、`visualElements`、`iconHints`、`emphasis`、`paletteOverride`（`light`、`dark`、`accent`）、`canvasZones` 和原文 `rawDirectives`。分镜模式使用 `brief.workflowMode: "storyboard"`，页面展示文案沿用正文结构，设计指令随脑图节点元数据传递。
+
+- `template` 适合标准商务解读、图表与业务图标，使用现有 HW / Theme17 版式。
+- `canvas` 使用 `theme17_canvas_composed`。内置构图包括左图右步骤底部指标、中心辐射、深色对比、非对称重点指标和分区网格。自定义 `canvasZones` 为矩形数组，或包含该数组的 `zones` 对象。每个内容区写 `{blockId,x,y,w,h}`，可另设一个 `{role:"visual",x,y,w,h}`。坐标以 1280×720 为基准，约束在 x=64–1216、y=190–628 的正文范围内，分区至少宽 150、高 64，互不重叠。空间不足时报告备用轨道或容量问题。
+- `visual` 使用 `theme17_visual_hero`。默认半幅，可以用“全出血”指定全幅。可替换照片与几何 SVG 位于文字层下方，页面正文与来源保持可编辑。没有照片时保留本地画面。
+
+新轨道可承载文字与单值指标。结构化图表和表格匹配现有专用版式。逐页轨道仍受全套 `allowTracks`、相邻规则、可见内容和关系检查约束。分镜指定的轨道无法安全呈现时，生成记录标明回退轨道。
