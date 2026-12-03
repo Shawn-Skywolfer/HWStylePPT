@@ -2,7 +2,7 @@ import {THEME_PAGES,inspectLayout,normalizeProps} from '../skill-workflow-utils.
 import {charLength} from '../workflow/copy-contract.mjs';
 import {validateGoalSpec} from '../validate-goal-spec.mjs';
 import {blankLayoutProps,emptyValue,setControl,layoutInfo,showContentRegion} from './layout-props.mjs';
-import {planContentSlide,flowOrder} from './visual-plan.mjs';
+import {planContentSlide,flowOrder,progressiveCandidates} from './visual-plan.mjs';
 import {orderedBoardBlocks,normalizeBoard} from './board-model.mjs';
 import {WorkbenchError,effectiveRole} from './model.mjs';
 import {originalCandidates} from './original-adapters.mjs';
@@ -100,14 +100,15 @@ function existingTableCandidates(slide,document){
  return [validateCandidate(slide,{layout,props,titlePaths,blocks:[{blockId:block.blockId,fields:{label:'props.season',text:'props.statLine',data:'props.rows'},paths:['props.season','props.statLine','props.rows','props.colHeads']}],score:180,plan:{version:5,engine:'existing-table-match',family:'table',mode:'table',reason:'使用原 Skill 表格；完整映射表头与单元格，不补造数值、不丢行列。',bindings,checks:{atomicBlocks:true,tablePreserved:true,needsRenderedValidation:true}}})];
 }
 export function contentCandidates(slide,document,options={}){const result=rawContentCandidates(slide,document,options),rejections=[...(result.rejections||[])];const candidates=result.candidates.filter(c=>{if(document.designSpec?.allowTracks&&!document.designSpec.allowTracks.includes(layoutTrack(c.layout)))return false;const errors=validateGoalSpec({title:document.title,goal:document.goal||document.title,themePack:'theme17',slides:[{id:slide.slideId,layout:c.layout,props:c.props}]}).filter(e=>!/(?:repeated (?:core|visible) copy|default copy|placeholder)/i.test(e));if(errors.length)rejections.push({layout:c.layout,code:'CANDIDATE_CONTRACT_FAILED',reason:errors.join('\n')});return !errors.length;});return {...result,rejections,candidates:candidates.map(c=>scoreVisualCandidate(slide,c,document)).sort(compareVisualCandidates)};}
-function rawContentCandidates(slide,document,{hwVariants={}}={}){
+function rawContentCandidates(slide,document,{hwVariants={},includeProgressive=false}={}){
  if(slide.blocks.some(b=>b.media?.length))slide={...slide,media:[...(slide.media||[]),...slide.blocks.flatMap(b=>b.media||[])]};
  const rejections=[],hw=hwCandidates(slide,document,{variants:hwVariants,rejections});
+ const progressive=progressiveCandidates(slide,document,{rejections,includeProgressive});
  if(slide.blocks.some(b=>b.data?.kind==='table'))return {candidates:existingTableCandidates(slide,document),searched:originalPages().length,rejections:[]};
- if(isHwSpecialData(slide)){if(!hw.length)throw new WorkbenchError('真实指标/表格数据不符合 HW 数量、数据或容量契约；未补零、截断或转换为普通文字。',422,'LAYOUT_REVIEW_REQUIRED');return {candidates:hw,searched:originalPages().length,rejections:[]};}
- try{flowOrder(slide.blocks,slide.board?.edges||[],slide);}catch(error){if(hw.some(c=>c.plan.family==='radial'))return {candidates:hw.filter(c=>c.plan.family==='radial'),searched:originalPages().length,rejections:[]};throw error;}
+ if(isHwSpecialData(slide)){if(!hw.length&&!progressive.length)throw new WorkbenchError('真实指标/表格数据不符合 HW 数量、数据或容量契约；未补零、截断或转换为普通文字。',422,'LAYOUT_REVIEW_REQUIRED');return {candidates:[...hw,...progressive],searched:originalPages().length,rejections};}
+ try{flowOrder(slide.blocks,slide.board?.edges||[],slide);}catch(error){const radial=[...hw.filter(c=>c.plan.family==='radial'),...progressive.filter(c=>c.plan.archetype==='hub-spoke-radial')];if(radial.length)return {candidates:radial,searched:originalPages().length,rejections};throw error;}
  if(slide.blocks.some(b=>b.data!=null)){let candidates;try{candidates=chartCandidates(slide,document);}catch(error){if(!hw.length)throw error;candidates=[];}candidates.push(...hw);const data=slide.blocks.find(b=>b.data!=null)?.data;if(['bar','column'].includes(data?.kind)){const alternate=structuredClone(slide);alternate.blocks.find(b=>b.data!=null).data.kind=data.kind==='bar'?'column':'bar';try{for(const c of [...chartCandidates(alternate,document),...hwCandidates(alternate,document)])if(!candidates.some(a=>a.layout===c.layout))candidates.push({...c,score:c.score-5});}catch{}}return {candidates:candidates.sort((a,b)=>b.score-a.score),searched:originalPages().length,rejections:[]};}
- const candidates=[];for(const page of originalPages()){const {inspection}=layoutInfo(page.key);for(const array of inspection.fillPlan.arrays.filter(a=>!a.key.includes('[].'))){try{candidates.push(textCandidate(slide,document,page,array));}catch(error){rejections.push({layout:page.key,reason:error.message});}}}
+ const candidates=[...progressive];for(const page of originalPages()){const {inspection}=layoutInfo(page.key);for(const array of inspection.fillPlan.arrays.filter(a=>!a.key.includes('[].'))){try{candidates.push(textCandidate(slide,document,page,array));}catch(error){rejections.push({layout:page.key,reason:error.message});}}}
  let nativeError;
  if(!slide.media?.length)for(const presentation of ['editorial','briefing','spotlight','bento',undefined]){try{const native=planContentSlide(slide,{presentation,focusBlockId:explicitFocusBlockId(slide)});candidates.push({...native,titlePaths:['props.title'],score:presentation?24:10,plan:{...native.plan,version:3,engine:'semantic-fallback',reason:presentation?`完整内容匹配${({editorial:'咨询式条目',briefing:'双栏简报',spotlight:'重点聚焦',bento:'弹性 Bento 高密度排布'})[presentation]}；保留正文、证据和来源，按实际字量检查几何容量。`:'完整主题库的自适应关系/卡片正文备选，保留全部确认内容。'}});}catch(error){nativeError=error;}}
  candidates.push(...originalCandidates(slide,document,{header:putHeader,media:attachMedia,validate:validateCandidate,rejections}));
@@ -122,7 +123,7 @@ export function matchDeck(document,{choices={},excluded={}}={}){
  for(const slide of document.slides){
   if(['cover','section','transition','chapter'].includes(effectiveRole(slide))){rows.push({id:slide.slideId,special:true});continue;}
   if(slide.legacy){rows.push({id:slide.slideId,legacy:true,requested:slide.legacy.layout,candidates:[{layout:slide.legacy.layout,score:0,plan:{family:'legacy'}}]});continue;}
-  const catalog=contentCandidates(slide,document),seen=new Set(),available=catalog.candidates.filter(c=>!(excluded[slide.slideId]||[]).includes(c.layout)&&!seen.has(c.layout)&&seen.add(c.layout)),requested=choices[slide.slideId];
+  const requested=choices[slide.slideId],catalog=contentCandidates(slide,document,{includeProgressive:requested&&layoutTrack(requested)!=='template'}),seen=new Set(),available=catalog.candidates.filter(c=>!(excluded[slide.slideId]||[]).includes(c.layout)&&!seen.has(c.layout)&&seen.add(c.layout));
   if(!available.length){const error=new WorkbenchError(`第 ${slide.order} 页没有通过内容与容量检查的候选。`,422,'LAYOUT_REVIEW_REQUIRED');error.details={slideId:slide.slideId};throw error;}
   if(requested&&!available.some(c=>c.layout===requested))throw new WorkbenchError(`视觉规划器选择了不可用布局 ${requested}，内容未改写。`,422,'LAYOUT_PLAN_INVALID');
   rows.push({id:slide.slideId,slide,catalog,candidates:available,requested});

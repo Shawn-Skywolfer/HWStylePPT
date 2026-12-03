@@ -3,6 +3,8 @@
 import {originalLayoutCapability} from '../../src/original-layout-profiles.mjs';
 import {CANVAS_ARCHETYPES} from './design-spec.mjs';
 const patterns={
+ canvas:{label:'声明式自由画布',use:'按指令安排主次及分区',reading:'按构图分区阅读',avoid:'分区超出安全边界或交叠'},
+ visualHero:{label:'视觉主导创意页',use:'概念、愿景或视觉隐喻',reading:'先判断，再结合视觉与支撑说明',avoid:'保证全部正文可见并可编辑'},
  pillars:{label:'能力支柱',use:'几个相互独立、共同支撑结论的维度',reading:'横向并列',avoid:'不要暗示先后或因果'},
  list:{label:'解释型清单',use:'需要逐项解释的任务、问题、方法',reading:'自上而下',avoid:'不要把必要解释压成标签'},
  risks:{label:'分类风险',use:'问题分类、约束、不同风险及其应对',reading:'分类扫描',avoid:'没有证据不标风险等级或评分'},
@@ -25,7 +27,9 @@ const patterns={
 const old={pillars:[55],list:[7,13,40,71],steps:[23,43,65,66],timeline:[14],comparison:[33,64],hierarchy:[8],metricsHero:[25,28,53,57,62],metrics:[6,30,50,56,58],chart:[10,11,17,18,19,20,21,22,24,27,29,31,32,34,35,37,38,41,42,44,45,47,48,49,51,52,54,60,61,63,69,70],media:[9,12,26,36,39],quote:[15,67]};
 export function layoutExpression(layout,plan={}){
  let key='specialized';
- if(/_hw_metrics$/.test(layout))key='metricsHero';
+ if(layout==='theme17_canvas_composed')key='canvas';
+ else if(layout==='theme17_visual_hero')key='visualHero';
+ else if(/_hw_metrics$/.test(layout))key='metricsHero';
  else if(/highlight_/.test(layout))key='metrics';
  else if(/_hw_transformation$/.test(layout))key='comparison';
  else if(/_hw_radial$/.test(layout))key='radial';

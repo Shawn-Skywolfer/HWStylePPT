@@ -14,6 +14,25 @@ async function until(fn,ms=9000){const start=Date.now();while(Date.now()-start<m
 try{
  page=await browser.newPage({viewport:{width:1750,height:1080}});page.on('pageerror',e=>errors.push(e.message));await page.goto(url);await page.locator('[data-node="deck"]').waitFor();assert.equal(await page.locator('#brief-answer').count(),0);assert.equal(await page.locator('.board-viewport').count(),0);checks.push('直接显示右向脑图，不再启动网页需求访谈或16:9白板');
  const directions=await page.locator('.map-node').evaluateAll(nodes=>nodes.map(n=>({kind:n.dataset.kind,x:parseFloat(n.style.left)})));assert.ok(directions.filter(n=>n.kind!=='deck').every(n=>n.x>directions[0].x));assert.ok(directions.every(n=>['deck','slide'].includes(n.kind)));checks.push('主题作为中心根，默认仅展开一层页面');
+ const designCard=page.locator('#design-directives');
+ assert.equal(await designCard.evaluate(el=>el.open),false);
+ await designCard.locator('summary').click();
+ await designCard.locator('[name="tone"]').fill('务实克制');
+ await designCard.locator('button[type="submit"]').click();
+ await until(()=>store.read().current.designSpec?.tone==='务实克制');
+ await page.locator('#undo').click();
+ await until(()=>!store.read().current.designSpec);
+ await page.locator('[data-slide="demo-risks"]').click();
+ await designCard.locator('summary').click();
+ await designCard.locator('[name="composition"]').fill('保持来源独立');
+ const beforeDesignEdit=store.read().current.slides[2].blocks;
+ await designCard.locator('button[type="submit"]').click();
+ await until(()=>store.read().current.slides[2].designSpec?.composition==='保持来源独立');
+ assert.deepEqual(store.read().current.slides[2].blocks,beforeDesignEdit);
+ assert.equal(await page.locator('.map-node[data-kind="visualIntent"]').count(),0);
+ await page.locator('#undo').click();
+ await until(()=>!store.read().current.slides[2].designSpec);
+ checks.push('主题与逐页设计指令独立保存和撤销；正文节点保持纯内容');
  await page.locator('[data-slide="demo-risks"]').click();
  await page.locator('[data-node="b:demo-b3"]').dblclick();await page.locator('#edit-text').fill('责任划分');await page.keyboard.press('Control+Enter');await until(()=>store.read().current.slides[2].blocks[0].label==='责任划分');checks.push('双击/F2编辑节点，Ctrl+Enter保存且持久化');
  await page.locator('[data-node="b:demo-b3"]').click();await page.keyboard.press('Tab');await page.waitForFunction(()=>document.querySelector('#edit-text')?.value==='新子要点');await page.locator('#edit-text').fill('一级补充论据');await page.keyboard.press('Control+Enter');await until(()=>store.read().current.slides[2].blocks[0].contentTree?.children[0].text==='一级补充论据');await page.waitForFunction(()=>document.querySelector('.map-node.selected .node-copy')?.textContent==='一级补充论据'&&document.querySelector('#save-state').textContent==='节点已保存');const first=store.read().current.slides[2].blocks[0].contentTree.children[0].id;

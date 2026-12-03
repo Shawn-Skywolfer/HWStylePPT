@@ -1,5 +1,6 @@
 import { createSlideModel } from './view-model/index.jsx';
 import {makeSemanticHuaweiContent} from './components/SemanticHuaweiContent.jsx';
+import {makeProgressiveHuaweiContent} from './components/ProgressiveHuaweiContent.jsx';
 import {makeSemanticHuaweiChart} from './components/SemanticHuaweiChart.jsx';
 import {makeHuaweiIconContent} from './components/HuaweiIconContent.jsx';
 import {makeHwPage} from './components/hw/HwPage.jsx';
@@ -35,7 +36,7 @@ export const LAYOUT_OPTIONS = Object.fromEntries([
     {
       label: `${THEME_PACK_OPTIONS[page.themeKey]?.label || page.themeKey} · ${page.themeKey} · ${String(page.pageNumber).padStart(3, '0')} · ${page.label}`,
       dataLayout: page.layout,
-      component: page.nativeHw?makeHwPage(page):page.nativeIcon?makeHuaweiIconContent(page):page.nativeChart?makeSemanticHuaweiChart(page):page.nativeContent?makeSemanticHuaweiContent(page.key):makeImportedThemePage(page.key),
+      component: page.track?makeProgressiveHuaweiContent(page):page.nativeHw?makeHwPage(page):page.nativeIcon?makeHuaweiIconContent(page):page.nativeChart?makeSemanticHuaweiChart(page):page.nativeContent?makeSemanticHuaweiContent(page.key):makeImportedThemePage(page.key),
     },
   ]),
   [

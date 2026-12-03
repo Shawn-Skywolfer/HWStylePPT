@@ -103,7 +103,7 @@ export function reconcileLayoutContent(base,input){
  }}
  return normalizeDocument(applyConsoleContent(doc,props));
 }
-export function available(base,input){const document=reconcileLayoutContent(base,input),usage=layoutUsageFromSlides(base.vm?.slides,{excludeId:input.slideId});let catalog;try{catalog=contentCandidates(document.slides[0],document,{hwVariants:input.layout&&input.targetVariant?{[input.layout]:String(input.targetVariant)}:{}});}catch(error){catalog={candidates:[],unavailableReason:error.message};}
+export function available(base,input){const document=reconcileLayoutContent(base,input),usage=layoutUsageFromSlides(base.vm?.slides,{excludeId:input.slideId});let catalog;try{catalog=contentCandidates(document.slides[0],document,{includeProgressive:document.brief?.workflowMode==='storyboard'||!!document.slides[0].designSpec,hwVariants:input.layout&&input.targetVariant?{[input.layout]:String(input.targetVariant)}:{}});}catch(error){catalog={candidates:[],unavailableReason:error.message};}
  const neighbors=neighborLayouts(base.vm?.slides||[],input.slideId);
  // ICON choices are reversible visual state, not a constraint forcing all
  // future layouts to have ICON slots. Neutral snapshots retain those choices.

@@ -8341,6 +8341,22 @@ refreshRailCatalog();
     });
   }
 
+  function renderProgressiveMedia(slide, values){
+    const slot=slide.querySelector('[data-progressive-slot]');
+    if(!slot)return false;
+    const item=values.images?.[0],src=typeof item==='string'?item:item?.src,enabled=Number(values.imageCount)>0;
+    slot.hidden=!enabled;
+    slot.parentElement.querySelector('[data-progressive-default]').hidden=enabled&&!!src;
+    let image=slot.querySelector('img');
+    if(!enabled||!src){image?.remove();return true;}
+    if(!image){image=document.createElement('img');image.alt='';slot.prepend(image);}
+    if(image.getAttribute('src')!==src)image.src=src;
+    if(item?.crop)image.dataset.dashiCrop=JSON.stringify(item.crop);
+    else image.removeAttribute('data-dashi-crop');
+    window.__syncPictureCrops?.(slide);
+    return true;
+  }
+
   function applyPropValues(slide, values, opts = {}){
     if(!slide) return;
     const root = slide.querySelector('[data-prop-controls]');
@@ -8361,7 +8377,7 @@ refreshRailCatalog();
     TYPOGRAPHY_PROP_KEYS.forEach(key => delete runtimeNext[key]);
     let rendered;
     try{
-      rendered=window.__renderHwTemplate?.(slide, runtimeNext)||window.__renderNativeIcons?.(slide, runtimeNext)||window.__renderNativeChart?.(slide, runtimeNext)||window.__renderRuntimeSlide?.(slide, runtimeNext);
+      rendered=renderProgressiveMedia(slide,runtimeNext)||window.__renderHwTemplate?.(slide, runtimeNext)||window.__renderNativeIcons?.(slide, runtimeNext)||window.__renderNativeChart?.(slide, runtimeNext)||window.__renderRuntimeSlide?.(slide, runtimeNext);
       if(opts.mediaVisibility&&!rendered)throw new Error('此版式未能更新图片框。');
       if(opts.mediaVisibility?.enabled){
         syncIndependentMediaSlotVisibility(slide,next);
@@ -10839,8 +10855,20 @@ refreshRailCatalog();
   function commit(slot,media){
     if(media&&slot.isConnected)slot.dispatchEvent(new CustomEvent('dashi-picture-commit',{detail:media,bubbles:true}));
   }
+  function updateProgressiveImage(slot,media){
+    const slide=slot.closest('.slide'),api=window.__layoutEditor,id=slide.dataset.vmSlideId;
+    const before=structuredClone(api.getProps(slide)),next={...before,images:media?[media]:[]};
+    const restore=props=>api.restoreProps(id,props);
+    restore(next);
+    window.__dashiUndo?.push({label:'调整图片',undo:()=>restore(before),redo:()=>restore(next)});
+  }
+  document.addEventListener('click',event=>{
+    const clear=event.target.closest?.('[data-progressive-clear]');
+    if(clear)updateProgressiveImage(clear.closest(SLOT),null);
+  });
   document.addEventListener('dashi-picture-commit',event=>{
     const slot=event.target.closest?.(SLOT);
+    if(slot?.matches('[data-progressive-slot]')){updateProgressiveImage(slot,event.detail);return;}
     if(!slot?.closest('.imported-theme-root')||slot.matches('[data-hw-media],[data-native-icon-media],[data-console-object-id]'))return;
     const slide=slot.closest('.slide'),api=window.__layoutEditor,id=slide.dataset.vmSlideId,index=Number(slot.dataset.dashiImageIndex);
     const before=structuredClone(api.getProps(slide)),next=structuredClone(before);

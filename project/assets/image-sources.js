@@ -43,7 +43,7 @@ dialog.innerHTML=`<h2>图片 ${index+1} · 选择来源</h2><p>当前图片框�
   const urlInput=dialog.querySelector('[data-url]'),draftKey=id(slot.closest('.slide'))+':'+index;urlInput.value=drafts.get(draftKey)||'';urlInput.oninput=()=>drafts.set(draftKey,urlInput.value);dialog.querySelector('[data-close]').onclick=()=>{autoReview=null;dialog.close();};dialog.querySelector('[data-local]').onclick=()=>pickLocal(slot);const ai=dialog.querySelector('[data-ai]'),settings=dialog.querySelector('[data-ai-settings]');ai.onchange=()=>{settings.hidden=!ai.checked;if(!ai.checked&&config?.enabled)call('config',{source:config.source,enabled:false,quality:config.quality}).then(c=>config=c).catch(e=>note(e.message));};
   dialog.querySelector('h2').textContent=slotName(index)+' · 选择来源';
   const promptInput=dialog.querySelector('[data-prompt]'),promptKey='prompt:'+draftKey;
-  promptInput.value=drafts.get(promptKey)??(index===0?designPrompt(slot.closest('.slide')):'');
+  promptInput.value=drafts.get(promptKey)??(slot===slots(slot.closest('.slide'))[0]?designPrompt(slot.closest('.slide')):'');
   promptInput.oninput=()=>drafts.set(promptKey,promptInput.value);
   const source=dialog.querySelector('[data-source]'),connection=dialog.querySelector('[data-connection]');
   source.closest('label').insertAdjacentHTML('afterend','<div data-host-settings><button type="button" data-choose-model aria-controls="dashi-host-image-models" aria-expanded="false">选择模型</button><div id="dashi-host-image-models" hidden><label>Agent 生图模型<select data-host-model></select></label><button type="button" data-refresh-models>刷新模型列表</button></div></div>');

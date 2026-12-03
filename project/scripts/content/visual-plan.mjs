@@ -2,10 +2,114 @@ import {listLayouts,inspectLayout,normalizeProps} from '../skill-workflow-utils.
 import {charLength} from '../workflow/copy-contract.mjs';
 import {orderedBoardBlocks,normalizeBoard,nodeIdForBlock} from './board-model.mjs';
 import {WorkbenchError} from './model.mjs';
+import {CANVAS_ARCHETYPES} from './design-spec.mjs';
+import {explicitFocusBlockId,requestedDesignTrack} from './visual-strategy.mjs';
+import {PROGRESSIVE_THEME_PAGES} from '../../src/components/semantic-content-contracts.mjs';
 
 const lines=(text,width,font)=>String(text||'').split('\n').reduce((sum,line)=>sum+(line?Math.ceil(charLength(line)/Math.max(1,(width-8)/font)):1),0);
 function heightFor(block,node){const w=node.w-36;if(node.variant==='compact'){const f=node.fontSize||18;return 24+(block.label?lines(block.label,w,19)*24+5:0)+(block.text?lines(block.text,w,f)*f*1.42:0)+(block.evidence?lines(block.evidence,w,12)*17+5:0);}return 36+(block.label?lines(block.label,w,22)*29.7+13:0)+(block.text?lines(block.text,w,20)*29:0)+(block.evidence?lines(block.evidence,w,14)*20.3+10:0)+Math.max(0,[block.label,block.text,block.evidence].filter(Boolean).length-1)*12;}
 function fail(slide,issues){const error=new WorkbenchError(`第 ${slide.order} 页“${slide.title}”需要调整内容编排，未生成 PPT：\n${issues.slice(0,5).join('\n')}\n原确认稿未改变。请在脑图中调整内容，或在诊断控制台点击“AI 精炼候选 / AI 拆页候选”，确认后再生成。`,422,'LAYOUT_REVIEW_REQUIRED');error.details={slideId:slide.slideId,issues,suggestions:['定位问题页并调整脑图内容或关系','点击 AI 精炼候选，先预览确认','点击 AI 拆页候选，先确认页数变化']};throw error;}
+
+const zone=(x,y,w,h)=>({x,y,w,h});
+const BODY=zone(64,190,1152,438);
+const cellRows=(items,box,columns=2,gap=18)=>{
+ const rows=Array.from({length:Math.ceil(items.length/columns)},(_,i)=>items.slice(i*columns,(i+1)*columns));
+ const available=box.h-gap*(rows.length-1);
+ const weights=rows.map(row=>Math.max(...row.map(b=>Math.sqrt(1+charLength(b.text)+charLength(b.evidence)))));
+ const sum=weights.reduce((a,b)=>a+b,0);
+ let y=box.y;
+ return rows.flatMap((row,index)=>{
+  const h=available*(.65/rows.length+.35*weights[index]/sum),w=(box.w-gap*(row.length-1))/row.length;
+  const result=row.map((b,i)=>({id:b.blockId,...zone(box.x+i*(w+gap),y,w,h)}));
+  y+=h+gap;
+  return result;
+ });
+};
+const overlaps=(a,b)=>a.x<b.x+b.w&&b.x<a.x+a.w&&a.y<b.y+b.h&&b.y<a.y+a.h;
+const safeZone=z=>z&&['x','y','w','h'].every(k=>Number.isFinite(z[k]))&&z.w>=150&&z.h>=64&&z.x>=BODY.x&&z.y>=BODY.y&&z.x+z.w<=BODY.x+BODY.w+.001&&z.y+z.h<=BODY.y+BODY.h+.001;
+const metricProps=block=>block.data?Object.fromEntries(['value','unit','delta','detail','baseline'].filter(key=>block.data[key]!=null).map(key=>[key,block.data[key]])):{};
+const metricHeight=(block,w,focus)=>block.data?lines([block.data.value,block.data.unit].filter(x=>x!=null).join(' '),w,focus?42:25)*(focus?52:32)+['delta','detail','baseline'].reduce((h,key)=>h+(block.data[key]!=null?lines(block.data[key],w,16)*22:0),0)+6:0;
+
+export function planProgressiveSlide(slide,document,track){
+ const page=PROGRESSIVE_THEME_PAGES.find(item=>item.track===track),design=slide.designSpec||{};
+ const directive=[design.composition,design.rawDirectives,design.visualElements].flat().filter(Boolean).join('\n');
+ const archetype=track==='visual'?'visual-hero':Object.entries(CANVAS_ARCHETYPES).find(([key,pattern])=>design.composition===key||pattern.test(directive))?.[0]||'declarative-grid';
+ const palette=design.paletteOverride||((archetype==='dark-immersive-split'||document.designSpec?.paletteMode==='dark-impact'||track==='visual')?'dark':document.designSpec?.paletteMode==='accent-allowed'?'accent':'light');
+ const blocks=orderedBoardBlocks(slide),focus=explicitFocusBlockId(slide)||blocks.find(b=>b.data?.kind==='metric')?.blockId||blocks[0]?.blockId;
+ if(!blocks.length||blocks.length>page.arrayCapacities.cards)fail(slide,['该画布需要 1–12 个内容块。']);
+ if(blocks.some(b=>b.data&&(b.data.kind!=='metric'||!Number.isFinite(b.data.value))))fail(slide,['该画布支持正文和单值业务指标。图表和表格需使用专用版式。']);
+ if(slide.media?.length>1)fail(slide,['该画布最多可承载一张图片。']);
+ const main=blocks.find(b=>b.blockId===focus),rest=blocks.filter(b=>b!==main);
+ let nodes,visual=null,visualPlacement='';
+ if(track==='visual'){
+  visualPlacement=/全出血|全幅|full.bleed/i.test(directive)?'full':'half';
+  visual=visualPlacement==='full'?zone(0,0,1280,720):zone(662,178,554,450);
+  nodes=cellRows(blocks,zone(64,202,visualPlacement==='full'?620:574,426),blocks.length>4?2:1);
+ }else if(design.canvasZones){
+  const custom=Array.isArray(design.canvasZones)?design.canvasZones:design.canvasZones.zones;
+  if(!Array.isArray(custom)||custom.some(z=>!safeZone(z)))fail(slide,['自定义分区必须位于正文安全区内，且提供数值 x、y、w、h。']);
+  const defined=custom.filter(z=>z.role!=='visual');
+  if(defined.length!==blocks.length||new Set(defined.map(z=>z.blockId)).size!==blocks.length||blocks.some(b=>!defined.some(z=>z.blockId===b.blockId))||custom.length-defined.length>1)fail(slide,['自定义分区必须逐一对应内容块，可另设一个视觉区。']);
+  nodes=blocks.map(b=>{const z=defined.find(z=>z.blockId===b.blockId);return {id:b.blockId,...zone(z.x,z.y,z.w,z.h)};});
+  const image=custom.find(z=>z.role==='visual');if(image)visual=zone(image.x,image.y,image.w,image.h);
+ }else if(archetype==='left-visual-right-steps-bottom-metrics'){
+  const metrics=blocks.filter(b=>b.data?.kind==='metric');
+  const steps=blocks.filter(b=>!metrics.includes(b));
+  if(!metrics.length&&steps.length>1)metrics.push(steps.pop());
+  visual=zone(64,190,470,metrics.length?280:438);
+  nodes=[...cellRows(steps,zone(554,190,662,visual.h),1,10),...cellRows(metrics,zone(64,488,1152,140),Math.max(1,metrics.length),14)];
+ }else if(archetype==='hub-spoke-radial'&&rest.length<=6){
+  nodes=[{id:focus,...zone(476,325,328,168)},...rest.map((b,i)=>{
+   const ring=[zone(64,190,318,134),zone(898,190,318,134),zone(64,342,318,134),zone(898,342,318,134),zone(64,494,318,134),zone(898,494,318,134)];
+   return {id:b.blockId,...ring[i]};
+  })];
+ }else if(archetype==='hero-kpi-asymmetric'){
+  nodes=[{id:focus,...zone(64,190,444,438)},...cellRows(rest,zone(532,190,684,438),rest.length>4?2:1)];
+ }else if(archetype==='dark-immersive-split'){
+  nodes=cellRows(blocks,BODY,2,28);
+ }else{
+  if(archetype==='hub-spoke-radial')fail(slide,['中心辐射布局最多可承载六个外围内容块。']);
+  if(slide.media?.length){visual=zone(760,190,456,438);nodes=cellRows(blocks,zone(64,190,672,438),2);}
+  else nodes=cellRows(blocks,BODY,blocks.length>6?3:2);
+ }
+ if(slide.media?.length&&!visual)fail(slide,['当前构图未为已有图片指定可用的视觉区。']);
+ const areas=track==='visual'?nodes:[...nodes,...(visual?[visual]:[])];
+ if(areas.some((z,i)=>!safeZone(z)||areas.slice(i+1).some(other=>overlaps(z,other))))fail(slide,['画布分区过小、越界或发生交叠。']);
+ const byId=new Map(blocks.map(b=>[b.blockId,b]));
+ const measured=nodes.map(n=>{
+  const block=byId.get(n.id),focusCard=n.id===focus&&(archetype==='hero-kpi-asymmetric'||archetype==='hub-spoke-radial');
+  const extra=archetype==='dark-immersive-split'?46:0;
+  const needed=heightFor(block,{...n,w:n.w-(extra?24:0),variant:'compact',fontSize:17})+metricHeight(block,n.w-36,focusCard)+extra+5;
+  if(needed>n.h)fail(slide,['正文或指标超出当前分区可用高度。']);
+  const compact=track==='visual'||(!design.canvasZones&&archetype==='dark-immersive-split');
+  return {...n,h:compact?Math.min(n.h,Math.max(132,needed+24)):n.h,type:block.type,focus:focusCard};
+ });
+ const board=normalizeBoard(slide.board,slide);
+ const nodesWithHeader=[...measured,{id:'meta:title',...zone(64,40,1152,68)},{id:'meta:conclusion',...zone(64,112,1152,65)},{id:'meta:evidence',...zone(64,644,960,54)}];
+ const translate=id=>id.replace(/^block:/,'');
+ const edges=board.edges.map(e=>({...e,from:translate(e.from),to:translate(e.to)}));
+ const radial=archetype==='hub-spoke-radial'&&!edges.length?rest.map(b=>({from:focus,to:b.blockId})):[];
+ const cards=nodes.map(n=>byId.get(n.id));
+ const props={title:slide.title,lead:slide.conclusion,closing:slide.evidence,cards:cards.map(b=>({label:b.label,text:b.text,evidence:b.evidence,...(b.data?{metric:true,hasBaseline:b.data.baseline!=null,...metricProps(b)}:{})})),layout:{mode:track,nodes:nodesWithHeader,edges,radial,...(visual?{visual}:{})},archetype,palette,visualPlacement,motif:/桥|bridge/i.test(directive)?'bridge':/山|mountain/i.test(directive)?'mountain':/生态|网络|orbit|network/i.test(directive)?'orbit':'horizon',images:(slide.media||[]).map(m=>m.src),imageCount:visual?1:0};
+ const keys=['label','text','evidence'];
+ const bindings=[{source:'title',target:'props.title',text:slide.title},{source:'conclusion',target:'props.lead',text:slide.conclusion},{source:'evidence',target:'props.closing',text:slide.evidence}];
+ const mapped=cards.map((b,i)=>{
+  const fields=Object.fromEntries(keys.map(key=>[key,`props.cards[${i}].${key}`]));
+  for(const key of keys)bindings.push({blockId:b.blockId,source:key,target:fields[key],text:b[key]});
+  for(const [key,value]of Object.entries(metricProps(b)))bindings.push({blockId:b.blockId,source:'metric'+key[0].toUpperCase()+key.slice(1),target:`props.cards[${i}].${key}`,text:String(value)});
+  return {blockId:b.blockId,fields,paths:Object.values(fields)};
+ });
+ return {layout:page.key,props,titlePaths:['props.title'],blocks:mapped,score:15,plan:{version:5,mode:track,family:archetype,archetype,engine:'progressive-contract-planner',reason:'按用户构图在安全分区完整呈现正文和来源。',bindings,nodes:nodesWithHeader,edges,mediaCount:props.imageCount,checks:{atomicBlocks:true,separateEvidence:true,estimatedFit:true,needsRenderedValidation:true}}};
+}
+
+export function progressiveCandidates(slide,document,{rejections,includeProgressive=false}){
+ const preferred=requestedDesignTrack(slide),allow=document.designSpec?.allowTracks||['template','canvas','visual'];
+ const tracks=allow.filter(track=>track!=='template'&&(track===preferred||includeProgressive||!allow.includes('template')));
+ return tracks.flatMap(track=>{
+  try{return [planProgressiveSlide(slide,document,track)];}
+  catch(error){if(error.code!=='LAYOUT_REVIEW_REQUIRED')throw error;rejections.push({layout:PROGRESSIVE_THEME_PAGES.find(page=>page.track===track).key,reason:error.details.issues.join('\n')});return [];}
+ });
+}
 export function flowOrder(blocks,edges,slide){const ids=new Set(blocks.map(b=>b.blockId)),pairs=edges.filter(e=>['sequence','causes'].includes(e.kind)&&e.from.startsWith('block:')&&e.to.startsWith('block:')).map(e=>[e.from.slice(6),e.to.slice(6)]);if(!pairs.length)return blocks;const incoming=new Map([...ids].map(id=>[id,0]));for(const[,to]of pairs)incoming.set(to,incoming.get(to)+1);const queue=blocks.filter(b=>!incoming.get(b.blockId)),result=[];while(queue.length){const b=queue.shift();result.push(b);for(const[from,to]of pairs)if(from===b.blockId){incoming.set(to,incoming.get(to)-1);if(!incoming.get(to))queue.push(blocks.find(b=>b.blockId===to));}}if(result.length!==blocks.length)fail(slide,['流程/因果连线包含循环，不能自动推断阅读顺序；请先调整关系。']);return result;}
 export function planContentSlide(slide,{presentation,focusBlockId}={}){
  const board=normalizeBoard(slide.board,slide),mode=board.mode==='title'?'columns':board.mode;

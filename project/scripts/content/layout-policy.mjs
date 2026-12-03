@@ -2,7 +2,7 @@
 // Fixed (non-reusable) original layouts may appear at most FIXED_LAYOUT_MAX_USES
 // times per deck; adjacent body pages must still use different layout IDs.
 export const FIXED_LAYOUT_MAX_USES=2;
-export const reusableLayout=layout=>/^theme17_(?:content_|chart_)/.test(String(layout||''));
+export const reusableLayout=layout=>/^theme17_(?:content_|chart_|canvas_composed$|visual_hero$)/.test(String(layout||''));
 
 // Usage may be a Map of counts, a legacy Set (treated as "used once"), an array
 // of layouts, or a plain object keyed by layout.

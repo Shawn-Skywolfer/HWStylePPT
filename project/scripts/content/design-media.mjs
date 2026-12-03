@@ -28,8 +28,9 @@ export async function applyAuthorizedDesignImages(owner, outputDir, document, co
   const extensions = {'image/png':'png','image/jpeg':'jpg','image/webp':'webp'};
   for (const slide of targets) {
     signal?.throwIfAborted();
-    const prompt = prompts[slide.id].prompt, ratio = slide.props.visualPlacement === 'full' ? 16/9 : 1;
-    const key = digest([slide.id,prompt,ratio]), base = 'assets/storyboard-'+key;
+    const prompt = prompts[slide.id].prompt, frame = slide.props.layout?.visual;
+    const ratio = frame?.w > 0 && frame?.h > 0 ? frame.w/frame.h : 1;
+    const key = digest([slide.id,prompt]), base = 'assets/user-media/storyboard-'+key;
     const cached = Object.values(extensions).map(extension=>base+'.'+extension).find(relative=>fs.existsSync(path.join(outputDir,relative)));
     if (cached) {
       slide.props.images = [cached,...(slide.props.images||[]).slice(1)];

@@ -7,6 +7,7 @@ import {matchDeck} from './catalog-match.mjs';
 import {assertContentReady} from './content-requirements.mjs';
 import {FIXED_LAYOUT_MAX_USES} from './layout-policy.mjs';
 import {designImagePrompt} from './design-media.mjs';
+import {layoutTrack,requestedDesignTrack} from './visual-strategy.mjs';
 
 const layoutName = n => `theme17_page${String(n).padStart(3, '0')}`;
 function empty(value) {
@@ -89,6 +90,8 @@ export function compileContent(document, { projectId = '', confirmedId = '', leg
       layout=planned.layout;props=planned.props;blockMappings=planned.blocks;visualPlan=planned.plan;titlePaths=planned.titlePaths;
       const imagePrompt=designImagePrompt(slide,content.designSpec);
       if(imagePrompt){visualPlan.imagePrompt=imagePrompt;mediaPrompts[slide.slideId]=imagePrompt;}
+      const requested=requestedDesignTrack(slide);
+      if(requested&&layoutTrack(layout)!==requested)warnings.push({slideId:slide.slideId,code:'DESIGN_TRACK_FALLBACK',message:`第 ${slide.order} 页已换用 ${layoutTrack(layout)} 轨道以满足可用轨道、容量与相邻版式规则。`});
     }
     usage.set(layout, (usage.get(layout) || 0) + 1);
     mappings.push({ slideId: slide.slideId, goalSlideId: slide.slideId, layout,visualPlan,planningBoard:slide.board, titlePaths: titlePaths || (isCover ? ['props.titleL1', 'props.titleL2'] : ['props.title']), blocks: blockMappings });

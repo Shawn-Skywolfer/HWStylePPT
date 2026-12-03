@@ -24,7 +24,7 @@ export function getCopyBudgetsForLayout(layout) {
   const record = getLayoutRecord(layout);
   if (!record) return {};
   const mediaSlots = getMediaSlots(record);
-  const decorativeKeys = getDecorativeKeys(record.page.key);
+  const decorativeKeys = [...getDecorativeKeys(record.page.key),...record.page.visualPropKeys||[]];
   const copyKeyRoots = getCopyKeyRoots(record.defaultProps, record.controls, mediaSlots, decorativeKeys);
   return {...getCopyBudgets(record.defaultProps, copyKeyRoots),...originalCopyBudgets(layout),...record.page.copyBudgets};
 }
